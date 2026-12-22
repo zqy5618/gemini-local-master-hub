@@ -643,6 +643,18 @@ export function createOAuth2Manager({ dataDir, getConfig, onAudit = () => {} } =
         for (const [k, v] of Object.entries(params)) {
           if (v !== undefined && v !== "") dest.searchParams.set(k, v);
         }
+        // End the form submission before Google's multi-origin redirects trigger form-action.
+        if (dest.origin === "https://oauth-redirect.googleusercontent.com") {
+          const target = escapeHtml(dest.href);
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+          });
+          res.end('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' + target + '"><title>OAuth</title><a href="' + target + '">Continue to Google</a>');
+          return;
+        }
         res.writeHead(302, { Location: dest.toString(), "Cache-Control": "no-store" });
         res.end();
       };
