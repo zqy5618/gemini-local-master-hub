@@ -231,6 +231,20 @@
 
 ---
 
+## Windows 反向派单时保持当前窗口在前台（可选）
+
+如果 `ask_gemini` 报 `background_occluded`，请在仓库根目录用 PowerShell 运行
+`./scripts/new-gemini-background-shortcut.ps1`。它在桌面新建一个带
+`--disable-features=CalculateNativeWinOcclusion` 的快捷方式，不改原有入口。
+非默认安装位置可用 `-GeminiPath` 指定 Gemini.exe。完全退出 Gemini（包括托盘进程），
+从新快捷方式启动并登录，窗口可以被覆盖，请勿最小化。后台保持渲染可能增加资源占用。
+
+如果新建对话或发送时仍会抢焦点，可在反向 MCP 服务的 `env` 中设置
+`"ASK_GEMINI_USE_MSAA": "1"` 并重启该服务。需要 PowerShell 7（`pwsh.exe` 在 PATH 中）
+和 cua-driver。窗口识别和文本输入仍由驱动处理，按钮通过 Windows 辅助功能接口调用。
+控件不匹配时会报错，请检查当前对话再重试。授权提示仍需用户确认。
+移除该变量并重启服务即可恢复原点击方式。删除新增快捷方式，完全退出后从原入口启动可恢复默认渲染行为。
+
 ## 快速开始（3 分钟上手）
 
 ### 方式一：作为 Antigravity 插件使用

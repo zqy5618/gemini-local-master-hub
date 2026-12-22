@@ -233,6 +233,23 @@ One local hub simultaneously serves all your cloud AI products — each with its
 
 ---
 
+## Optional background delegation on Windows
+
+If `ask_gemini` reports `background_occluded`, run
+`./scripts/new-gemini-background-shortcut.ps1` in PowerShell from the repository root.
+It creates a separate desktop shortcut with `--disable-features=CalculateNativeWinOcclusion`.
+Use `-GeminiPath` for a custom Gemini.exe location. Quit Gemini completely, including its
+tray process, then launch it from the new shortcut and sign in. Keep the window restored.
+Rendering while covered may increase resource usage.
+
+If starting a chat or sending a message takes focus, set `"ASK_GEMINI_USE_MSAA": "1"`
+in the reverse MCP server's `env` and restart the server. This requires PowerShell 7
+(`pwsh.exe` on PATH) and cua-driver. The driver still locates the window and fills the
+prompt. Windows accessibility actions handle the buttons. Check the conversation before
+retrying a control mismatch. Permission prompts still require confirmation.
+Remove the variable and restart the server to restore driver clicks. Delete the extra
+shortcut and relaunch from the original one after quitting to restore default rendering.
+
 ## Quick Start (Windows / macOS / Linux)
 
 ### Option A — Instant stdio MCP

@@ -10,6 +10,7 @@
  *   - ask_gemini
  *   - get_gemini_task_result
  */
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -68,8 +69,9 @@ const MCP_HOST_MAX_TOTAL_SEC = 170;
 const PROMPT_FILE_THRESHOLD = 900;
 
 const RESERVED_HUB_DIRS = new Set(["tasks", "trash", "checkpoints", "edit_backups", "audit"]);
+const USE_MSAA = process.env.ASK_GEMINI_USE_MSAA === "1";
 const UIA_QUERY =
-  "为 Gemini 输入提示|停止回答|停止生成|发送|发起新对话|新对话|Enter a prompt|Ask Gemini|Stop|Send|New chat|輸入提示|停止回應|傳送|發起新對話";
+  "为 Gemini 输入提示|停止回答|停止生成|发送|发起新对话|新对话|Enter a prompt|Ask Gemini|Stop|Send|New chat|輸入提示|停止回應|傳送|發起新對話|允许一次|允许|允许 Gemini|允許|Allow";
 
 const cancelledRequestIds = new Set();
 
@@ -298,7 +300,32 @@ async function inspectGeminiState(win) {
   );
   const sendTok = parseTokenForRow(tree, /Button\s+"(?:发送|傳送|Send(?:\s+message)?)"/i);
   const newChatTok = parseTokenForRow(tree, /(?:Button|Hyperlink)\s+"(?:发起新对话|新对话|發起新對話|New chat)"/i);
-  return { tree, stopTok, editTok, sendTok, newChatTok, generating: Boolean(stopTok) };
+  const awaitingApproval = isAwaitingApproval(tree);
+  return { tree, awaitingApproval, stopTok, editTok, sendTok, newChatTok, generating: Boolean(stopTok) };
+}
+
+export function isAwaitingApproval(tree) {
+  return /Button\s+"(?:允许一次|允许|允許一次|允許|Allow once|Allow)"(?![^\n]*enabled=false)/i.test(tree);
+}
+
+// Chromium UIA Invoke can activate the window. Use its MSAA default action instead.
+async function invokeGeminiAction(win, action, token, prompt = "") {
+  if (!USE_MSAA) {
+    const click = callCuaTool("click", { element_token: token, delivery_mode: "background" }, 10000);
+    if (action === "new") return click.catch(() => null);
+    return assertCuaOk(await click, "click(send)");
+  }
+  // Never fall back to another click after MSAA: the first action may already have landed.
+  return new Promise((resolve, reject) => {
+    const args = ["-NoProfile", "-NonInteractive", "-File", path.join(__dirname, "gemini-action.ps1"),
+      String(win.window_id), String(win.pid), action];
+    const child = execFile("pwsh.exe", args, { windowsHide: true, timeout: 12000 }, (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+    child.stdin.on("error", reject);
+    child.stdin.end(prompt, "utf8");
+  });
 }
 
 async function injectPromptToGemini(
@@ -315,12 +342,9 @@ async function injectPromptToGemini(
       continue;
     }
 
+    if (USE_MSAA && newChat && !state.newChatTok) throw new Error("Gemini New chat control unavailable");
     if (newChat && state.newChatTok) {
-      await callCuaTool(
-        "click",
-        { element_token: state.newChatTok, delivery_mode: "background" },
-        10000
-      ).catch(() => null);
+      await invokeGeminiAction(win, "new", state.newChatTok);
       for (let retry = 0; retry < 5; retry++) {
         await sleep(500);
         state = await inspectGeminiState(win);
@@ -368,17 +392,7 @@ async function injectPromptToGemini(
     if (!sendTok) {
       throw new Error("Send button did not appear after set_value (retries exhausted)");
     }
-    assertCuaOk(
-      await callCuaTool(
-        "click",
-        {
-          element_token: sendTok,
-          delivery_mode: "background"
-        },
-        10000
-      ),
-      "click(send)"
-    );
+    await invokeGeminiAction(win, "send", sendTok, promptText);
     return { ok: true };
   }
   throw new Error(`Gemini.exe stayed busy generating for >${maxWaitIdleSec}s`);
@@ -462,7 +476,12 @@ export function releaseLock(taskId, lockPath = LOCK_PATH) {
   } catch {}
 }
 
-function buildGeminiPrompt({ taskId, task, mode, workspace, receiptFile, detailFile, promptFile }) {
+// JSON and Markdown can treat a Windows backslash before a dot as an escape.
+function promptPath(file) {
+  return file.replaceAll("\\", "/");
+}
+
+export function buildGeminiPrompt({ taskId, task, mode, workspace, receiptFile, detailFile, promptFile }) {
   const modeRule =
     mode === "analysis_only"
       ? "只读分析模式：严禁修改任何业务源码或执行破坏性命令，最后只写回执文件。"
@@ -471,16 +490,16 @@ function buildGeminiPrompt({ taskId, task, mode, workspace, receiptFile, detailF
         : "Hub 读写模式：可调用你的 Gemini Local Master Hub 读写与终端工具完成任务并自测验证，最后写回执文件。";
 
   const receiptRule =
-    `【必须执行的回执协议】完成后务必调用 Gemini Local Master Hub 的 write_file 工具（参数：filePath="${receiptFile}", content=..., append=false），写入精简中文结论（≤300字总结 + 文件清单 + 验证结果）；若完整报告很长，先用 write_file(append=false) 写入 "${detailFile}" 并在回执附路径。写完回执后回复「已完成 ${taskId}」。`;
+    `【必须执行的回执协议】完成后务必调用 Gemini Local Master Hub 的 write_file 工具（请原样复制路径，保留所有 / 分隔符。参数：filePath="${promptPath(receiptFile)}", content=..., append=false），写入精简中文结论（≤300字总结 + 文件清单 + 验证结果）；若完整报告很长，先用 write_file(append=false) 写入 "${promptPath(detailFile)}" 并在回执附路径。写完回执后回复「已完成 ${taskId}」。`;
 
   // Offload long or multi-line prompts to a local .prompt.md file to prevent WebView2 UIA truncation
   if (task.length > PROMPT_FILE_THRESHOLD || /\r?\n/.test(task)) {
     const fullSpec = [
       `# Antigravity 委派任务 ${taskId}`,
       `- 执行边界: ${modeRule}`,
-      workspace ? `- 目标工作区: ${workspace}` : null,
-      `- 精简回执路径: ${receiptFile}`,
-      `- 详细报告路径（可选）: ${detailFile}`,
+      workspace ? `- 目标工作区: ${promptPath(workspace)}` : null,
+      `- 精简回执路径: ${promptPath(receiptFile)}`,
+      `- 详细报告路径（可选）: ${promptPath(detailFile)}`,
       "",
       "## 任务内容",
       task
@@ -488,11 +507,11 @@ function buildGeminiPrompt({ taskId, task, mode, workspace, receiptFile, detailF
       .filter((x) => x !== null)
       .join("\n");
     fs.writeFileSync(promptFile, fullSpec, "utf8");
-    return `[Antigravity 委派任务 ${taskId}] 请立即调用 Gemini Local Master Hub 的 read_file 读取完整任务书：${promptFile}，严格按其中边界执行。${receiptRule}`;
+    return `[Antigravity 委派任务 ${taskId}] 请立即调用 Gemini Local Master Hub 的 read_file 读取完整任务书：${promptPath(promptFile)}，严格按其中边界执行。${receiptRule}`;
   }
 
   const parts = [`[Antigravity 委派任务 ${taskId}]`, `边界: ${modeRule}`];
-  if (workspace) parts.push(`工作区: ${workspace}`);
+  if (workspace) parts.push(`工作区: ${promptPath(workspace)}`);
   parts.push(`任务: ${task}`);
   parts.push(receiptRule);
   return parts.join(" ");
@@ -761,10 +780,10 @@ async function handleAskGemini(args, rpcRequestId = null) {
             }
             const shouldNudgeAfterGen = sawGenerating && idleAfterGenCount >= 3; // ~13.5s idle after generating
             const shouldNudgeFastFinish = !sawGenerating && elapsedSinceSent >= 20_000;
-            if ((shouldNudgeAfterGen || shouldNudgeFastFinish) && !nudged) {
+            if (!st.awaitingApproval && (shouldNudgeAfterGen || shouldNudgeFastFinish) && !nudged) {
               nudged = true;
               idleAfterGenCount = 0;
-              const nudgePrompt = `提醒：任务 ${taskId} 尚未检测到回执文件。请立即调用 Gemini Local Master Hub 的 write_file 工具（filePath="${receiptFile}", content=最终简明结论, append=false）写入回执。`;
+              const nudgePrompt = `提醒：任务 ${taskId} 尚未检测到回执文件。请立即调用 Gemini Local Master Hub 的 write_file 工具（filePath="${promptPath(receiptFile)}", content=最终简明结论, append=false）写入回执。`;
               await injectPromptToGemini(win, nudgePrompt, { newChat: false, maxWaitIdleSec: 15, isCancelled }).catch(() => null);
             }
           }

@@ -6,6 +6,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
+  buildGeminiPrompt,
+  isAwaitingApproval,
   safeBoundedInt,
   sanitizeTaskId,
   validateTasksDir,
@@ -16,6 +18,35 @@ import {
 } from "../hub/ask-gemini-mcp.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+test("Windows receipt paths survive inline prompts and offloaded task specs", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hub-spec-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const opts = {
+    taskId: "check", mode: "analysis_only", workspace: "D:\\test project",
+    receiptFile: "D:\\test project\\.gemini-hub-receipts\\check.done.md",
+    detailFile: "D:\\test project\\.gemini-hub-receipts\\check.detail.md",
+    promptFile: path.join(dir, "check.prompt.md")
+  };
+  const inline = buildGeminiPrompt({ ...opts, task: "hello" });
+  const offloaded = buildGeminiPrompt({ ...opts, task: "hello\nworld" });
+  assert.ok(offloaded.includes(opts.promptFile.replaceAll("\\", "/")));
+  const spec = fs.readFileSync(opts.promptFile, "utf8");
+  for (const text of [inline, offloaded, spec]) {
+    assert.ok(text.includes("D:/test project/.gemini-hub-receipts/check.done.md"));
+    assert.ok(text.includes("D:/test project/.gemini-hub-receipts/check.detail.md"));
+  }
+  assert.ok(spec.includes("hello\nworld"));
+});
+
+test("approval detection ignores disabled permission buttons from past turns", () => {
+  const old = '[1] Button "允许一次" [enabled=false actions=[invoke]]';
+  assert.equal(isAwaitingApproval(old), false);
+  assert.equal(isAwaitingApproval('[2] Button "不允许"'), false);
+  for (const name of ["允许一次", "允许", "允許一次", "Allow once", "Allow"]) {
+    assert.equal(isAwaitingApproval(old + '\n[3] Button "' + name + '" [actions=[invoke]]'), true);
+  }
+});
 const ASK_GEMINI_BIN = path.resolve(__dirname, "..", "hub", "ask-gemini-mcp.mjs");
 
 test("ask-gemini-mcp: safeBoundedInt & sanitizeTaskId handle edge cases safely", () => {

@@ -27,6 +27,7 @@
     "winrt-ocr.ps1",
     "template-match.ps1",
     "win32-desktop.ps1",
+    "gemini-action.ps1",
     "config.example.json",
     "tunnel-config.example.yml",
     "README.md",
