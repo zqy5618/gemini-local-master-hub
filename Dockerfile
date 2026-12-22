@@ -7,7 +7,7 @@ WORKDIR /app
 COPY hub/package.json hub/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
-COPY hub/server.mjs hub/run-all.mjs hub/ask-gemini-mcp.mjs hub/local-tools.mjs hub/security-core.mjs hub/oauth2.mjs hub/admin-console.mjs hub/cua-bridge.mjs hub/devtools-bridge.mjs hub/mcp-hub.mjs hub/doctor.mjs hub/winrt-ocr.ps1 hub/template-match.ps1 hub/win32-desktop.ps1 hub/config.example.json hub/tunnel-config.example.yml ./
+COPY hub/server.mjs hub/run-all.mjs hub/ask-gemini-mcp.mjs hub/local-tools.mjs hub/security-core.mjs hub/oauth2.mjs hub/admin-console.mjs hub/cua-bridge.mjs hub/devtools-bridge.mjs hub/mcp-hub.mjs hub/doctor.mjs hub/winrt-ocr.ps1 hub/template-match.ps1 hub/win32-desktop.ps1 hub/gemini-action.ps1 hub/config.example.json hub/tunnel-config.example.yml ./
 COPY hub/lib ./lib
 COPY hub/tools ./tools
 

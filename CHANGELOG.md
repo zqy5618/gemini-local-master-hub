@@ -4,6 +4,17 @@ All notable changes to **Gemini Local Master Hub** are documented in this file.
 
 ---
 
+## [2.11.6] - 2026-12-23
+
+### Google OAuth Callback CSP Fix, Optional Windows MSAA Background Delegation & Receipt Path Normalization (`101/101` Tests)
+- **Chrome OAuth `form-action` Callback Fix (`hub/oauth2.mjs`, PR #9 by `@adam-xuanmu`)**: For verified callbacks targeting `https://oauth-redirect.googleusercontent.com`, ends the POST form submission with an isolated `200` HTML relay (`<meta http-equiv="refresh">` + escaped manual fallback link, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, strict `Content-Security-Policy: default-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`) instead of a cross-origin 302, preventing Chrome CSP `form-action` blocks while preserving all PIN/CSRF/PKCE checks and 302 behavior for non-Google callbacks (`tests/google-callback.test.mjs`).
+- **Windows Background Delegation & Receipt Reliability (`hub/ask-gemini-mcp.mjs`, `hub/gemini-action.ps1`, `scripts/new-gemini-background-shortcut.ps1`, PR #10 by `@adam-xuanmu`)**:
+  - Normalized Windows receipt, detail report, task spec, and nudge paths to forward slashes (`/`) so models never drop backslash separators before hidden directories.
+  - Added active approval-button detection (`isAwaitingApproval`) so waiting for user write confirmation pauses redundant nudge messages while ignoring disabled buttons from past turns.
+  - Added opt-in `ASK_GEMINI_USE_MSAA=1` (Windows-only, backed by PowerShell 7 + MSAA `hub/gemini-action.ps1` with `[long]` HWND handling and Hyperlink/Button role compatibility) plus an optional `scripts/new-gemini-background-shortcut.ps1` helper (`--disable-features=CalculateNativeWinOcclusion`), keeping `cua-driver` as the default click path and syncing `hub/package.json` & `Dockerfile` packaging (`101/101` tests passing).
+
+---
+
 ## [2.11.5] - 2026-12-21
 
 ### Permission Center Profile Transitions, Fail-Closed `createClientPath` Roots & `desktop_find_image` OS Guard (`98/98` Tests)

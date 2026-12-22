@@ -1,4 +1,4 @@
-﻿param([int]$WindowId, [int]$ProcessId, [ValidateSet('new','send')] [string]$Action)
+﻿param([long]$WindowId, [int]$ProcessId, [ValidateSet('new','send')] [string]$Action)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type @"
@@ -33,10 +33,10 @@ function Read-Prompt {
 }
 if ($Action -eq 'send') {
     $button = Find-Control @('发送','傳送','Send','Send message')
-    $role = 43
+    $roles = @(43)
 } else {
     $button = Find-Control @('发起新对话','新对话','發起新對話','New chat')
-    $role = 30
+    $roles = @(30, 43)
 }
 # Resolve the accessible object within this renderer only. Never click the covering window.
 $parent = $button
@@ -55,7 +55,7 @@ for ($attempt = 0; $attempt -lt 6; $attempt++) {
         $next = $obj.accHitTest([int]($b.X+$b.Width/2), [int]($b.Y+$b.Height/2))
         if (!$next -or $next -is [int]) { break }
         $obj = $next
-        if ($obj.accRole(0) -eq $role -and $obj.accName(0) -eq $button.Current.Name) {
+        if (($roles -contains $obj.accRole(0)) -and $obj.accName(0) -eq $button.Current.Name) {
             if ($Action -eq 'send' -and (Read-Prompt) -cne ($expected -replace '\r','').Trim()) { throw 'Prompt changed before send' }
             $obj.accDoDefaultAction(0)
             return

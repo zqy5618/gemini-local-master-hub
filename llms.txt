@@ -1,12 +1,12 @@
 # Gemini Local Master Hub
 
-> An open-source (AGPL-3.0) cross-platform (Windows / macOS / Linux) **local MCP & OpenAPI 3.1 Master Hub (`v2.11.5`, 53 tools across 9 groups + `ask-gemini-mcp` reverse bridge)** built first for **Gemini (Web / Desktop / Mobile)** — turning Gemini into a full local PC dev & automation agent — while working out of the box with **Meta Muse**, **Today**, **Manus Cue**, **Claude**, **ChatGPT (Developer Mode / Custom GPT Actions)**, **Open WebUI**, **Dify**, and any MCP or OpenAPI client.
+> An open-source (AGPL-3.0) cross-platform (Windows / macOS / Linux) **local MCP & OpenAPI 3.1 Master Hub (`v2.11.6`, 53 tools across 9 groups + `ask-gemini-mcp` reverse bridge)** built first for **Gemini (Web / Desktop / Mobile)** — turning Gemini into a full local PC dev & automation agent — while working out of the box with **Meta Muse**, **Today**, **Manus Cue**, **Claude**, **ChatGPT (Developer Mode / Custom GPT Actions)**, **Open WebUI**, **Dify**, and any MCP or OpenAPI client.
 
 ## Repository & Links
 - GitHub: https://github.com/441777523/gemini-local-master-hub
 - npm: https://www.npmjs.com/package/gemini-local-master-hub
 - QQ Community Group: `1103202551`
-- Official MCP Registry: `io.github.441777523/gemini-local-master-hub` (active, `v2.11.5`)
+- Official MCP Registry: `io.github.441777523/gemini-local-master-hub` (active, `v2.11.6`)
 - Glama: https://glama.ai/mcp/servers/441777523/gemini-local-master-hub (Claimed · License A · Completeness 4/5 · Naming 4/5 · TDQS B 3.2/5.0)
 - mcprush Audit: https://mcprush.com/to/gemini-local-master-hub-mcp?ref=badge (Security Grade A)
 - OpenSSF Scorecard: https://scorecard.dev/viewer/?uri=github.com/441777523/gemini-local-master-hub (CodeQL SAST + Dependabot + 10/10 Vulnerabilities & Security-Policy)
@@ -14,7 +14,7 @@
 - Changelog: https://github.com/441777523/gemini-local-master-hub/blob/main/CHANGELOG.md
 - Security Policy: https://github.com/441777523/gemini-local-master-hub/blob/main/SECURITY.md
 - License: AGPL-3.0-only
-- Version: 2.11.5
+- Version: 2.11.6
 - Companion Antigravity Plugins: `441777523/agy-ask-gemini` (reverse delegation), `441777523/agy-quota-guard` (PreInvocation quota protection), `441777523/agy-memory` (cross-session memory)
 - Platform: Windows 10/11, macOS, Linux (Node.js 20+; core code, search, persistent terminal, pipeline, OpenAPI facade, multi-agent dispatch, DevTools browser, OAuth 2.1, Admin Console & Tailscale Funnel work natively on all 3 OSes; WinRT OCR & Win32 GUI require Windows)
 

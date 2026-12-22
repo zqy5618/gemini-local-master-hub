@@ -69,7 +69,7 @@ const MCP_HOST_MAX_TOTAL_SEC = 170;
 const PROMPT_FILE_THRESHOLD = 900;
 
 const RESERVED_HUB_DIRS = new Set(["tasks", "trash", "checkpoints", "edit_backups", "audit"]);
-const USE_MSAA = process.env.ASK_GEMINI_USE_MSAA === "1";
+const USE_MSAA = process.platform === "win32" && process.env.ASK_GEMINI_USE_MSAA === "1";
 const UIA_QUERY =
   "为 Gemini 输入提示|停止回答|停止生成|发送|发起新对话|新对话|Enter a prompt|Ask Gemini|Stop|Send|New chat|輸入提示|停止回應|傳送|發起新對話|允许一次|允许|允许 Gemini|允許|Allow";
 

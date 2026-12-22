@@ -61,7 +61,7 @@
 
 平时用网页版或桌面版 **Gemini**，它只能隔着屏幕给你贴代码、出主意——碰不到你硬盘里的项目、跑不了终端和脚本、看不到网页报错、点不了桌面软件，也没法指挥你电脑里装的其他 AI 工具。
 
-**Gemini Local Master Hub（v2.11.5）** 原生支持 **Windows / macOS / Linux**，装在自己电脑上就能把 **53 个本地工具（9 大功能组）** 安全接进 Gemini，同时提供免费永久公网直连、**双向协同（支持 Antigravity 反向派单给本地 Gemini Desktop 省额度）**和**全新桌面级 Mission Control 可视控制面板**：
+**Gemini Local Master Hub（v2.11.6）** 原生支持 **Windows / macOS / Linux**，装在自己电脑上就能把 **53 个本地工具（9 大功能组）** 安全接进 Gemini，同时提供免费永久公网直连、**双向协同（支持 Antigravity 反向派单给本地 Gemini Desktop 省额度）**和**全新桌面级 Mission Control 可视控制面板**：
 
 - **像本机编程助手一样写代码、改完不怕翻车**：批量读文件、查代码结构、搜全项目、一次改多个文件；改完自动跑检查，一旦报错**自动恢复原状**，还支持在控制台点一下按钮整批回滚。
 - **一句顶十句，省时间也省对话额度**：支持**多步连跑**（一次指令连做「搜文件 → 读代码 → 改代码 → 跑测试」），减少公网来回等待；自带**不会断线的中文交互终端**（PowerShell / Bash / Python / Node），变量和上下文跨轮保留，彻底告别中文乱码。
@@ -90,7 +90,7 @@
 
 | 权威平台 / 榜单 | 收录与评级状态 | 实测亮点 |
 | :--- | :--- | :--- |
-| **[Official MCP Registry](https://github.com/modelcontextprotocol/registry)** | **官方总注册表已认证（`active`）** | 官方命名空间 `io.github.441777523/gemini-local-master-hub` 已通过 GitHub OIDC 自动同步至 **`v2.11.5`**，供全球 MCP 客户端与目录索引 |
+| **[Official MCP Registry](https://github.com/modelcontextprotocol/registry)** | **官方总注册表已认证（`active`）** | 官方命名空间 `io.github.441777523/gemini-local-master-hub` 已通过 GitHub OIDC 自动同步至 **`v2.11.6`**，供全球 MCP 客户端与目录索引 |
 | **[mcprush](https://mcprush.com/to/gemini-local-master-hub-mcp?ref=badge)** | **Security `A`**（最高安全等级） | 本地高权限系统操控类 MCP 仍通过安全审计获评 **`A`**，且支持本地免登录直用（`high access, no sign-in`） |
 | **[Glama](https://glama.ai/mcp/servers/441777523/gemini-local-master-hub)** | **作者认证（Claimed）· License `A` · TDQS `B` (`3.2/5.0`)** | 容器自动探测已通过：开源合规 **`A`**、功能完备度 **`4/5`**、命名规范性 **`4/5`**、质量 **`B`**、维护 **`B`** |
 | **[OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/441777523/gemini-local-master-hub)** | **实时动态安全评分（已接入 CodeQL SAST & Dependabot）** | `Vulnerabilities`、`SAST`、`Security-Policy`、`Token-Permissions`、`Dependency-Update-Tool`、`Binary-Artifacts`、`Dangerous-Workflow`、`License` 均获 **`10/10`** |
@@ -135,11 +135,12 @@
 
 ---
 
-## 更新日志（已同步至 v2.11.5，完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## 更新日志（已同步至 v2.11.6，完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
 
 | 版本 | 新增 / 修复核心项 | 解决什么痛点 & 有什么作用 |
 | :--- | :--- | :--- |
-| **v2.11.5**（最新） | **权限中心档位切换一致性 + `createClientPath` Fail-Closed 校验 + `desktop_find_image` 跨平台守卫（`98/98` 全绿）**：<br>1. **权限档位全向切换闭环**：修复 `saveClientPermission` 在 `standard → power` 残留 `disableShell: true`、`power → standard` 未默认禁用 Shell 以及 `readonly → standard` 误清 `disableShell` 的逻辑缺口，同时保留同档位显式覆写；<br>2. **新建子客户端白名单防 Fail-Open**：`createClientPath` 与 `saveClientPermission` 校验对齐，拒绝纯空白/非字符串/非数组 `allowedRoots`，杜绝静默退回继承全局路径权限；<br>3. **跨平台纵深守卫**：为 `desktop_find_image` 补齐入口 `if (!IS_WIN)` 守卫，非 Windows 跳过截图与 PowerShell 直接返回友好提示，并新增端到端与单元回归测试。 | 消除多端权限中心档位升降级后 Shell 权限错位、新建子通道传入空白白名单意外放宽为全局权限，以及非 Windows 直接调用模板找图报错的问题。 |
+| **v2.11.6**（最新） | **Google OAuth 回调防拦截 + Windows 后台静默派单（可选 MSAA）+ 回执路径规范化（`101/101` 全绿）**：<br>1. **修复 Chrome 拦截 Google OAuth 授权回调（PR #9）**：仅对已通过校验的 `oauth-redirect.googleusercontent.com` 回调改用严格 CSP 隔离的同源 HTML 跳转（禁缓存/禁 Referer/附手动链接），其余回调保持 302，完整保留 PIN/CSRF/PKCE 校验；<br>2. **Windows 回执路径与授权等待优化（PR #10）**：`ask-gemini-mcp` 回执、报告、任务书和催促消息统一使用正斜杠 `/` 防止模型漏掉隐藏目录分隔符，检测到可用授权按钮时自动暂缓催促；<br>3. **可选 MSAA 后台派单（PR #10）**：默认沿用 `cua-driver`，新增 `ASK_GEMINI_USE_MSAA=1`（PowerShell 7 + MSAA，加固 64 位句柄与角色兼容）与后台快捷方式脚本，避免覆盖窗口下点击抢焦点。 | 彻底解决 Gemini 网页版提交 PIN 后被 Chrome `form-action` 拦截拿不到 Token 的问题，并消除 Windows 反向派单丢分隔符、误催促与抢焦点痛点。 |
+| **v2.11.5** | **权限中心档位切换一致性 + `createClientPath` Fail-Closed 校验 + `desktop_find_image` 跨平台守卫（`98/98` 全绿）**：<br>1. **权限档位全向切换闭环**：修复 `saveClientPermission` 在 `standard → power` 残留 `disableShell: true`、`power → standard` 未默认禁用 Shell 以及 `readonly → standard` 误清 `disableShell` 的逻辑缺口，同时保留同档位显式覆写；<br>2. **新建子客户端白名单防 Fail-Open**：`createClientPath` 与 `saveClientPermission` 校验对齐，拒绝纯空白/非字符串/非数组 `allowedRoots`，杜绝静默退回继承全局路径权限；<br>3. **跨平台纵深守卫**：为 `desktop_find_image` 补齐入口 `if (!IS_WIN)` 守卫，非 Windows 跳过截图与 PowerShell 直接返回友好提示，并新增端到端与单元回归测试。 | 消除多端权限中心档位升降级后 Shell 权限错位、新建子通道传入空白白名单意外放宽为全局权限，以及非 Windows 直接调用模板找图报错的问题。 |
 | **v2.11.4** | **Windows Node 22.24+/24.x 循环软链/Junction 崩溃防护（Ubuntu + Windows `96/96` 全绿）**：<br>在 `fs_manage(copy)` 及跨盘 `EXDEV` `fs.cpSync` 回退前主动检测指向自身或祖先目录的循环软链/Junction 并优雅报错，彻底阻断 Windows Node v22.24+/v24.x C++ `fs.cpSync` 进程级 `0xC0000409` 崩溃，同时保持同盘 `move`/`delete` 安全无死循环。 | 消除新版本 Node.js 在 Windows 下复制含循环 Junction 目录直接炸毁主进程的原生 DoS 崩溃风险。 |
 | **v2.11.3** | **全盘对抗复查 16 项边界彻底闭环（`96/96` 自动化测试全绿）**：<br>1. **DevTools 标签页隔离零死角**：分页 `pageIdx` 仅限 `select_page`/`close_page` 不再与网络/控制台分页碰撞；修补 `close_page` 缺参校验与清理、默认 `--no-page-id-routing` 下无主标签页“幽灵抢占”以及 `pageIdRouting=true` 显式无主 `pageId` 误拦；<br>2. **相对软链搬移防逃逸 + 深度敏感路径守卫 + 空数组 Fail-Closed**：`fs_manage(move)` 搬移目录/单文件时按目标目录深度重算相对软链落点防逃逸出沙箱；`local_memory`/`project_bootstrap`/`_sharedMemorySync`/`read_conversation_transcript` 在无 `allowedRoots` 限制模式下同步走 `realpathSync.native` 阻断软链与 8.3 短路径；显式 `clientPaths.<id>.allowedRoots: []` 严格 fail-closed（管理台留空继承、填 `none` 全禁）；补齐 `strictBuiltInPaths`/`allowBuiltInMcpScan` 热更新与 `safe_cleanup` 沙箱校验；<br>3. **Win32 免截图精准匹配与打包同步**：`desktop_get_window_state(include_screenshot=false)` 接入 Win32 精确 `window_id` 匹配（禁用 `windows[0]` 误回退，对齐跨 PID 子窗口）；`desktop_ocr_find` 与 `vision_inspect` 传入静态 `imagePath` 时安全跳过实屏点击并返回 `clickSkippedReason`；修复 `win32-desktop.ps1` 单元素解包与异常帧快失败；内置 `ask-gemini-mcp` 升级至 `v0.2.4`（空 `allowedRoots` fail-closed）且 `Dockerfile` 补全 `.ps1`。 | 彻底消除多端标签页抢占/误拦、相对软链搬移逃逸、关闭窗口误匹配、软链穿透记忆守卫及子客户端空目录白名单 fail-open 等全部深层边界。 |
 | **v2.11.2** | **跨端联合全量深审收口 + 持久 Win32 桌面加速（`86/86` 自动化测试全绿）**：<br>1. **删除/软链安全闭环与分级隔离**：`fs_manage(delete)` 补齐子目录递归敏感检查、`checkContainsSensitivePath` 纳入 Chrome/Edge/Brave/Firefox 凭证目录与 `realpathSync` 软链/Junction 解析；OAuth / 子客户端 / `mcp_hub(scan)` 严守 `allowedRoots` 同时保主入口跨端记忆与技能顺手可用；Secret Shield 不再误伤源码模板变量；控制台升级随机 Nonce CSP、`Origin` 守卫与全局工具组继承准确展示；OAuth 授权页桌面弹窗生效；<br>2. **Win32 桌面常驻引擎（~9ms 热响应）与坐标修复**：新增持久 NDJSON Win32 Worker；修复 OCR/找图/视觉 1:1 截图后桌面点击二次放大、大窗口缩略图点击坐标偏移及 `desktop_hotkey` 空格键丢失；<br>3. **DevTools / 终端 / OpenAPI / 视觉 / 读文件全面精修**：DevTools 默认页自动归属防抢占、兼容旧版 `<1.0` 与 `pageIdx`、关闭防竞态；`read_file` 补默认 32000 上限与截断真实行号防分页漏行；终端分页防跨块泄密并修正 `list` `unreadChars`；视觉备用网关兼容数组响应；`/openapi.json` 零域名隧道默认 `https://` 并识别 `ngrok.dev`；修正交接摘要字段、`uncaughtException` 清理子进程树及 `ask-gemini-mcp`/`verify.mjs` IPv6/工具组体检。 | 彻底堵住软链删浏览器目录、Win32 桌面点偏、分页漏行、DevTools 抢标签与控制台权限展示等全仓深层边界，并将原生桌面响应速度提升百倍。 |

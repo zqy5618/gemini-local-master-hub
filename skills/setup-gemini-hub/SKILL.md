@@ -1,6 +1,6 @@
 ---
 name: setup-gemini-hub
-description: Install, configure, and verify Gemini Local Master Hub v2.11.5 (Windows / macOS / Linux, 53 tools across 9 selectable groups) — turning Gemini Web/Desktop/Mobile (plus Meta Muse, Today, Manus Cue, Claude, ChatGPT & OpenAPI clients) into a full local PC dev & automation agent with Tailscale Funnel / Cloudflare Tunnel / ngrok, SecretPath or OAuth 2.1 + PIN auth, loopback Nonce-CSP Mission Control Console (:28791) with Permission Center, P95 metrics & Checkpoints, ~9ms persistent Win32 desktop worker, declarative pipelines, persistent UTF-8 terminals, multi-agent dispatch, external MCP aggregation, cua-driver 0.73.1+ GUI control, and offline OCR.
+description: Install, configure, and verify Gemini Local Master Hub v2.11.6 (Windows / macOS / Linux, 53 tools across 9 selectable groups) — turning Gemini Web/Desktop/Mobile (plus Meta Muse, Today, Manus Cue, Claude, ChatGPT & OpenAPI clients) into a full local PC dev & automation agent with Tailscale Funnel / Cloudflare Tunnel / ngrok, SecretPath or OAuth 2.1 + PIN auth, loopback Nonce-CSP Mission Control Console (:28791) with Permission Center, P95 metrics & Checkpoints, ~9ms persistent Win32 desktop worker, declarative pipelines, persistent UTF-8 terminals, multi-agent dispatch, external MCP aggregation, cua-driver 0.73.1+ GUI control, and offline OCR.
 ---
 
 # Setup Gemini Local Master Hub
