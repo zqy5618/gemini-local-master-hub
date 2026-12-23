@@ -360,7 +360,7 @@ export function buildSensitivePathRules({ userHome = os.homedir(), dataDir = "",
 
 const BROWSER_CREDENTIAL_RE = /(?:[\\/](?:chrome|chromium|edge|microsoft edge|brave|brave-browser|google-chrome|arc|opera|vivaldi)[^\\/]*(?:[\\/]user data)?[\\/].*(?:login data(?: for account)?|cookies|local state|web data|network[\\/]cookies)(?:-(?:wal|shm|journal))?|[\\/](?:firefox[\\/]profiles|\.mozilla[\\/]firefox)[\\/][^\\/]+[\\/](?:logins\.json|key4\.db|cookies\.sqlite)(?:-(?:wal|shm|journal))?)$/i;
 
-const BROWSER_CREDENTIAL_DIR_RE = /(?:[\\/](?:google[\\/]chrome|microsoft[\\/]edge|bravesoftware[\\/]brave-browser|chromium|vivaldi)[\\/]user data(?:[\\/].*)?|[\\/](?:google[\\/]chrome|microsoft edge|bravesoftware[\\/]brave-browser|\.config[\\/](?:google-chrome|chromium|microsoft-edge|bravesoftware[\\/]brave-browser))(?:[\\/].*)?|[\\/](?:mozilla[\\/]firefox[\\/]profiles|firefox[\\/]profiles|\.mozilla[\\/]firefox)(?:[\\/].*)?|[\\/]opera software[\\/]opera stable(?:[\\/].*)?)$/i;
+const BROWSER_CREDENTIAL_DIR_RE = /[\\/](?:(?:google[\\/]chrome|microsoft[\\/]edge|bravesoftware[\\/]brave-browser|chromium|vivaldi)[\\/]user data|google[\\/]chrome|microsoft edge|bravesoftware[\\/]brave-browser|\.config[\\/](?:google-chrome|chromium|microsoft-edge|bravesoftware[\\/]brave-browser)|(?:mozilla[\\/])?firefox[\\/]profiles|\.mozilla[\\/]firefox|opera software[\\/]opera stable)(?:[\\/]|$)/i;
 
 function buildBrowserSensitiveDirs(userHome) {
   if (!userHome) return [];

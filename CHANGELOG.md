@@ -4,6 +4,17 @@ All notable changes to **Gemini Local Master Hub** are documented in this file.
 
 ---
 
+## [2.11.7] - 2026-12-23
+
+### Native macOS `AXUIElement` Support for `ask-gemini-mcp` (`v0.3.0`) & Full CodeQL/Scorecard Security Closure (`106/106` Tests)
+- **Pluggable Desktop Control Layer & Native macOS `AXUIElement` Adapter (`hub/lib/gemini-desktop-adapter.mjs`, `hub/gemini-macos-ax.js`, `hub/ask-gemini-mcp.mjs`, Issue #8)**:
+  - Extracted the Gemini Desktop control layer (`locateWindow`, `inspectState`, `injectPrompt`, `close`) into `hub/lib/gemini-desktop-adapter.mjs` while keeping 100% of existing MCP tool schemas (`gemini_bridge_status`, `ask_gemini`, `get_gemini_task_result`), task IDs, async execution, lock lifecycle, and file receipt protocols intact.
+  - Added native macOS support (`darwin-axuielement`) targeting `Gemini.app` via built-in `/usr/bin/osascript -l JavaScript` + `ApplicationServices` (`AXIsProcessTrusted`, bounded AX tree scan, multilingual control matching, UTF-8 `stdin` prompt delivery, `AXValue` + `AXPress` background invocation, zero Xcode CLT requirement), and added `gemini-macos-ax.js` to `hub/package.json` and `Dockerfile`.
+- **CodeQL & Dependency Security Hardening (`hub/security-core.mjs`, `hub/server.mjs`, `hub/ask-gemini-mcp.mjs`, `hub/package-lock.json`, `tests/*.test.mjs`)**:
+  - Eliminated polynomial ReDoS alerts in `BROWSER_CREDENTIAL_DIR_RE` and `sanitizeTaskId` (verified with 50k-char linear-time regression tests), replaced SHA-256 OAuth client-bucket hashing with cached `crypto.scryptSync`, upgraded transitive `hono` to `4.13.28` (`GHSA-fchq-xxfc-3c5m`, 0 vulnerabilities), and cleaned up test-suite CodeQL regex alerts (`106/106` tests passing).
+
+---
+
 ## [2.11.6] - 2026-12-23
 
 ### Google OAuth Callback CSP Fix, Optional Windows MSAA Background Delegation & Receipt Path Normalization (`101/101` Tests)

@@ -82,8 +82,21 @@ import {
 } from "./lib/openapi-bridge.mjs";
 
 const IS_WIN = process.platform === "win32";
+const oauthClientIdHashCache = new Map();
+function deriveOAuthClientBucketId(clientId) {
+  const key = String(clientId || "oauth");
+  const cached = oauthClientIdHashCache.get(key);
+  if (cached) return cached;
+  const digest = crypto.scryptSync(key, "gemini-hub-oauth-client-id-v1", 6).toString("hex");
+  if (oauthClientIdHashCache.size >= 512) {
+    const firstKey = oauthClientIdHashCache.keys().next().value;
+    if (firstKey !== undefined) oauthClientIdHashCache.delete(firstKey);
+  }
+  oauthClientIdHashCache.set(key, digest);
+  return digest;
+}
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
-let HUB_VERSION = "2.11.6";
+let HUB_VERSION = "2.11.7";
 try {
   const pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8").replace(/^\uFEFF/, ""));
   if (pkgJson?.version) HUB_VERSION = String(pkgJson.version);
@@ -4959,7 +4972,7 @@ const httpServer = http.createServer(async (req, res) => {
         oauth2.sendWwwAuthenticate401(req, res, oauthCheck.expired ? "Access token expired" : "Bearer access token required");
         return;
       }
-      const oauthIdHash = crypto.createHash("sha256").update(String(oauthCheck.client_id || "oauth")).digest("hex").slice(0, 12);
+      const oauthIdHash = deriveOAuthClientBucketId(oauthCheck.client_id);
       requestClientId = `oauth_${oauthIdHash}`;
       requestPrincipal = `oauth:${oauthCheck.client_name || oauthCheck.client_id}`;
       if (config.oauthReadOnly) {

@@ -3,7 +3,7 @@
   "name": "io.github.441777523/gemini-local-master-hub",
   "title": "Gemini Local Master Hub",
   "description": "Universal MCP & OpenAPI hub (53 tools) for Gemini, Muse, Today, Cue, Claude, ChatGPT & local PCs.",
-  "version": "2.11.6",
+  "version": "2.11.7",
   "websiteUrl": "https://github.com/441777523/gemini-local-master-hub",
   "repository": {
     "url": "https://github.com/441777523/gemini-local-master-hub",
@@ -15,7 +15,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "gemini-local-master-hub",
-      "version": "2.11.6",
+      "version": "2.11.7",
       "runtimeHint": "npx",
       "packageArguments": [
         {

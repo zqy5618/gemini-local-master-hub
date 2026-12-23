@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * ask-gemini-mcp.mjs (v0.2.4)
+ * ask-gemini-mcp.mjs (v0.3.0)
  * Lightweight MCP stdio server + CLI bridge allowing Antigravity (or any MCP client)
  * to offload heavy tasks to local Gemini Desktop (connected to gemini-local-master-hub)
- * using background UIA injection + Hub write_file receipt protocol (zero Agent Room dependency).
+ * using a pluggable platform desktop control layer (Windows UIA/MSAA for Gemini.exe,
+ * macOS AXUIElement for Gemini.app) + Hub write_file receipt protocol.
  *
  * Tools:
  *   - gemini_bridge_status
  *   - ask_gemini
  *   - get_gemini_task_result
  */
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -19,6 +19,12 @@ import crypto from "node:crypto";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { callCuaTool, closeCuaBridge, configureCuaBridge } from "./cua-bridge.mjs";
+import {
+  createGeminiDesktopAdapter,
+  isAwaitingApproval
+} from "./lib/gemini-desktop-adapter.mjs";
+
+export { createGeminiDesktopAdapter, isAwaitingApproval };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,12 +36,15 @@ export function safeBoundedInt(val, fallback, min, max) {
 }
 
 export function sanitizeTaskId(raw) {
-  const cleaned = String(raw || "")
+  const replaced = String(raw || "")
     .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 48);
-  if (!cleaned || /^_+$/.test(cleaned)) {
+    .replace(/[^a-zA-Z0-9_-]/g, "_");
+  let start = 0;
+  let end = replaced.length;
+  while (start < end && replaced[start] === "_") start++;
+  while (end > start && replaced[end - 1] === "_") end--;
+  const cleaned = replaced.slice(start, end).slice(0, 48);
+  if (!cleaned) {
     return `gm_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
   }
   return cleaned;
@@ -69,11 +78,24 @@ const MCP_HOST_MAX_TOTAL_SEC = 170;
 const PROMPT_FILE_THRESHOLD = 900;
 
 const RESERVED_HUB_DIRS = new Set(["tasks", "trash", "checkpoints", "edit_backups", "audit"]);
-const USE_MSAA = process.platform === "win32" && process.env.ASK_GEMINI_USE_MSAA === "1";
-const UIA_QUERY =
-  "为 Gemini 输入提示|停止回答|停止生成|发送|发起新对话|新对话|Enter a prompt|Ask Gemini|Stop|Send|New chat|輸入提示|停止回應|傳送|發起新對話|允许一次|允许|允许 Gemini|允許|Allow";
 
 const cancelledRequestIds = new Set();
+
+let desktopAdapter = createGeminiDesktopAdapter({
+  platform: process.platform,
+  env: process.env,
+  cua: { callCuaTool, closeCuaBridge },
+  scriptDir: __dirname,
+  defaultWaitIdleSec: DEFAULT_WAIT_IDLE_SEC
+});
+
+export function getDesktopAdapter() {
+  return desktopAdapter;
+}
+
+export function setDesktopAdapter(adapter) {
+  desktopAdapter = adapter;
+}
 
 function readHubConfigSafe(hubDir = HUB_DIR) {
   try {
@@ -158,30 +180,6 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function cuaText(res) {
-  return (res?.content || []).map((c) => c?.text || "").join("\n");
-}
-
-function assertCuaOk(res, label) {
-  if (res?.isError) {
-    throw new Error(`cua-driver ${label} error: ${cuaText(res).slice(0, 300)}`);
-  }
-  return res;
-}
-
-function parseTokenForRow(treeText, regex) {
-  const mSnap = /snapshot_id=(s[0-9a-f]{8})/i.exec(treeText);
-  if (!mSnap) return null;
-  const snapId = mSnap[1];
-  for (const line of treeText.split(/\r?\n/)) {
-    if (regex.test(line)) {
-      const mIdx = /\[(\d+)\]/.exec(line);
-      if (mIdx) return `${snapId}:${mIdx[1]}`;
-    }
-  }
-  return null;
-}
-
 export function isPidAlive(pid) {
   const n = Number(pid);
   if (!Number.isInteger(n) || n <= 0) return false;
@@ -253,149 +251,18 @@ export function checkHubHealth(hubUrl = HUB_URL) {
 }
 
 async function locateGeminiWindow() {
-  if (process.platform !== "win32") {
-    return {
-      found: false,
-      minimized: false,
-      error: `ask-gemini-mcp UIA bridge currently supports Windows (Gemini.exe); detected platform=${process.platform}`
-    };
-  }
-  const lw = assertCuaOk(await callCuaTool("list_windows", { app: "Gemini" }, 10000), "list_windows");
-  const lwTxt = cuaText(lw);
-  for (const line of lwTxt.split(/\r?\n/)) {
-    const mWin = /Gemini\.exe\s+\(pid\s+(\d+)\).*?\[window_id:\s*(\d+)\]/i.exec(line);
-    if (mWin) {
-      return {
-        found: true,
-        pid: Number(mWin[1]),
-        window_id: Number(mWin[2]),
-        minimized: /\bminimized\b/i.test(line),
-        raw: line.trim()
-      };
-    }
-  }
-  return { found: false, minimized: false, raw: lwTxt.slice(0, 300) };
+  return desktopAdapter.locateWindow();
 }
 
 async function inspectGeminiState(win) {
-  const st = assertCuaOk(
-    await callCuaTool(
-      "get_window_state",
-      {
-        pid: win.pid,
-        window_id: win.window_id,
-        max_elements: 800,
-        include_screenshot: false,
-        query: UIA_QUERY
-      },
-      10000
-    ),
-    "get_window_state"
-  );
-  const tree = cuaText(st);
-  const stopTok = parseTokenForRow(tree, /Button\s+"(?:停止回答|停止生成|停止回應|Stop(?:\s+response)?)"/i);
-  const editTok = parseTokenForRow(
-    tree,
-    /Edit\s+"(?:为 Gemini 输入提示|Enter a prompt for Gemini|Ask Gemini|為 Gemini 輸入提示|輸入提示)"/i
-  );
-  const sendTok = parseTokenForRow(tree, /Button\s+"(?:发送|傳送|Send(?:\s+message)?)"/i);
-  const newChatTok = parseTokenForRow(tree, /(?:Button|Hyperlink)\s+"(?:发起新对话|新对话|發起新對話|New chat)"/i);
-  const awaitingApproval = isAwaitingApproval(tree);
-  return { tree, awaitingApproval, stopTok, editTok, sendTok, newChatTok, generating: Boolean(stopTok) };
+  return desktopAdapter.inspectState(win);
 }
 
-export function isAwaitingApproval(tree) {
-  return /Button\s+"(?:允许一次|允许|允許一次|允許|Allow once|Allow)"(?![^\n]*enabled=false)/i.test(tree);
-}
-
-// Chromium UIA Invoke can activate the window. Use its MSAA default action instead.
-async function invokeGeminiAction(win, action, token, prompt = "") {
-  if (!USE_MSAA) {
-    const click = callCuaTool("click", { element_token: token, delivery_mode: "background" }, 10000);
-    if (action === "new") return click.catch(() => null);
-    return assertCuaOk(await click, "click(send)");
-  }
-  // Never fall back to another click after MSAA: the first action may already have landed.
-  return new Promise((resolve, reject) => {
-    const args = ["-NoProfile", "-NonInteractive", "-File", path.join(__dirname, "gemini-action.ps1"),
-      String(win.window_id), String(win.pid), action];
-    const child = execFile("pwsh.exe", args, { windowsHide: true, timeout: 12000 }, (error) => {
-      if (error) reject(error);
-      else resolve();
-    });
-    child.stdin.on("error", reject);
-    child.stdin.end(prompt, "utf8");
+async function injectPromptToGemini(win, promptText, opts = {}) {
+  return desktopAdapter.injectPrompt(win, promptText, {
+    defaultWaitIdleSec: DEFAULT_WAIT_IDLE_SEC,
+    ...opts
   });
-}
-
-async function injectPromptToGemini(
-  win,
-  promptText,
-  { newChat = false, maxWaitIdleSec = DEFAULT_WAIT_IDLE_SEC, isCancelled = () => false } = {}
-) {
-  const waitLoops = Math.max(1, Math.ceil(maxWaitIdleSec / 2));
-  for (let i = 0; i < waitLoops; i++) {
-    if (isCancelled()) throw new Error("Request cancelled while waiting for Gemini.exe idle");
-    let state = await inspectGeminiState(win);
-    if (state.generating) {
-      await sleep(2000);
-      continue;
-    }
-
-    if (USE_MSAA && newChat && !state.newChatTok) throw new Error("Gemini New chat control unavailable");
-    if (newChat && state.newChatTok) {
-      await invokeGeminiAction(win, "new", state.newChatTok);
-      for (let retry = 0; retry < 5; retry++) {
-        await sleep(500);
-        state = await inspectGeminiState(win);
-        if (state.editTok && !state.generating) break;
-      }
-    }
-
-    if (!state.editTok) {
-      throw new Error("Gemini.exe prompt input box not found (keep Gemini window open and logged in)");
-    }
-
-    assertCuaOk(
-      await callCuaTool(
-        "set_value",
-        {
-          element_token: state.editTok,
-          delivery_mode: "background",
-          value: promptText
-        },
-        10000
-      ),
-      "set_value"
-    );
-
-    let sendTok = null;
-    for (let retry = 0; retry < 6; retry++) {
-      await sleep(300);
-      const st2 = assertCuaOk(
-        await callCuaTool(
-          "get_window_state",
-          {
-            pid: win.pid,
-            window_id: win.window_id,
-            max_elements: 800,
-            include_screenshot: false,
-            query: "发送|傳送|Send"
-          },
-          10000
-        ),
-        "get_window_state(send)"
-      );
-      sendTok = parseTokenForRow(cuaText(st2), /Button\s+"(?:发送|傳送|Send(?:\s+message)?)"/i);
-      if (sendTok) break;
-    }
-    if (!sendTok) {
-      throw new Error("Send button did not appear after set_value (retries exhausted)");
-    }
-    await invokeGeminiAction(win, "send", sendTok, promptText);
-    return { ok: true };
-  }
-  throw new Error(`Gemini.exe stayed busy generating for >${maxWaitIdleSec}s`);
 }
 
 export function acquireLock(taskId, timeoutSec = DEFAULT_TIMEOUT_SEC, lockPath = LOCK_PATH) {
@@ -572,6 +439,9 @@ async function handleStatus() {
               : (!allowedByHub ? `Receipt dir "${effectiveDir}" is outside Hub allowedRoots; pass workspace inside allowedRoots or set ASK_GEMINI_TASKS_DIR.` : null),
             geminiWindow: {
               found: win.found,
+              platform: win.platform || desktopAdapter.platform,
+              backend: desktopAdapter.backend,
+              appName: win.appName || desktopAdapter.appName,
               pid: win.pid || null,
               window_id: win.window_id || null,
               minimized: win.minimized,
@@ -981,7 +851,7 @@ const TOOLS = [
   {
     name: "gemini_bridge_status",
     description:
-      "Check local Gemini Desktop (Gemini.exe) window readiness, receipt dir safety, and gemini-local-master-hub (:28790) health & writability.",
+      "Check local Gemini Desktop (Windows Gemini.exe via UIA / macOS Gemini.app via AXUIElement) window readiness, receipt dir safety, and gemini-local-master-hub (:28790) health & writability.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false }
   },
   {
@@ -1068,7 +938,7 @@ export async function handleRpc(msg) {
         result: {
           protocolVersion: params?.protocolVersion || "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "ask-gemini", version: "0.2.4" }
+          serverInfo: { name: "ask-gemini", version: "0.3.0" }
         }
       });
     }
@@ -1151,7 +1021,7 @@ async function runCli(argv) {
       exitCode = 2;
     }
   } finally {
-    await closeCuaBridge().catch(() => {});
+    await desktopAdapter.close().catch(() => {});
   }
   process.exit(exitCode);
 }
@@ -1181,7 +1051,7 @@ if (isDirectEntrypoint()) {
     const shutdown = async () => {
       if (shuttingDown) return;
       shuttingDown = true;
-      await closeCuaBridge().catch(() => {});
+      await desktopAdapter.close().catch(() => {});
       process.exit(0);
     };
 

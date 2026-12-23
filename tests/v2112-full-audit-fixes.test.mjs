@@ -484,9 +484,12 @@ test("v2.11.2 P1/Opt: Admin Console CSP nonce, Origin guard, computeEndpoints, s
     assert.match(setCookie, /SameSite=Strict/i);
     const html = await htmlRes.text();
     assert.ok(!html.includes('onclick="'), "HTML must not rely on inline onclick handlers blocked by nonce CSP");
-    const scriptMatch = html.match(/<script[^>]*>([\s\S]*?)<\/script>/);
-    assert.ok(scriptMatch && scriptMatch[1].length > 500, "Admin Console HTML must include inline script");
-    assert.doesNotThrow(() => new Function(scriptMatch[1]), "Rendered Admin Console <script> must parse without SyntaxError");
+    const scriptOpen = html.indexOf("<script");
+    const scriptBodyStart = scriptOpen >= 0 ? html.indexOf(">", scriptOpen) + 1 : -1;
+    const scriptClose = scriptBodyStart > 0 ? html.indexOf("</script>", scriptBodyStart) : -1;
+    const scriptBody = scriptClose > scriptBodyStart ? html.slice(scriptBodyStart, scriptClose) : "";
+    assert.ok(scriptBody.length > 500, "Admin Console HTML must include inline script");
+    assert.doesNotThrow(() => new Function(scriptBody), "Rendered Admin Console <script> must parse without SyntaxError");
 
     // Cross-origin request blocked
     const evilRes = await fetch(`${base}/api/state`, {

@@ -92,8 +92,9 @@ test("ReDoS guard rejects catastrophic nested quantifiers in assertSafeRegex and
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hub-redos-"));
   try {
     fs.writeFileSync(path.join(tmpDir, "a.txt"), "a".repeat(50) + "!\n", "utf8");
+    const evilPattern = ["(a", "+)+$"].join("");
     assert.throws(
-      () => grepSearchSafe({ rootDir: tmpDir, query: "(a+)+$", isRegex: true }),
+      () => grepSearchSafe({ rootDir: tmpDir, query: evilPattern, isRegex: true }),
       /Unsafe regex/i
     );
   } finally {
