@@ -55,11 +55,11 @@
 > | 4 | `TRY1H-DCF3EB-EF8670` | 9 | `TRY1H-FB0E1E-664877` |
 > | 5 | `TRY1H-C0100C-F105E2` | 10 | `TRY1H-7F6C9E-2184F0` |
 
-> **Give Gemini Web, Desktop, and Mobile real hands and eyes on your local computer (`v2.11.7`, 53 tools across 9 groups + Windows UIA & macOS AXUIElement `ask-gemini-mcp` reverse bridge) — with a Mission Control desktop console (auto-opens on first client connect), live execution radar, per-module health matrix, edit auto-rollback, persistent UTF-8 terminals, multi-step pipelines, Chrome & desktop control, and local CLI agent dispatch.**
+> **Give Gemini Web, Desktop, and Mobile real hands and eyes on your local computer (`v2.11.8`, 53 tools across 9 groups + Windows UIA & macOS AXUIElement `ask-gemini-mcp` reverse bridge) — with a Mission Control desktop console (auto-opens on first client connect), live execution radar, per-module health matrix, edit auto-rollback, persistent UTF-8 terminals, multi-step pipelines, Chrome & desktop control, and local CLI agent dispatch.**
 
 Out of the box, Gemini Web and Desktop stay trapped in the cloud — they cannot touch files on your disk, keep a terminal alive, run multi-step local tasks, inspect browser console errors, click desktop software, or coordinate the local coding agents already installed on your PC.
 
-**Gemini Local Master Hub (`v2.11.7`)** runs natively on **Windows, macOS, and Linux** and connects **Gemini** (plus any other cloud AI you use) to **53 local tools across 9 toggleable groups** over **Streamable HTTP MCP**, a built-in **OpenAPI 3.1 REST facade** (`/openapi.json`), or local **`--stdio`** — with free permanent HTTPS via **Tailscale Funnel**, **Cloudflare Tunnel**, or **`ngrok`**, a built-in **`ask-gemini-mcp`** reverse-delegation bridge (Windows UIA/MSAA + native macOS AXUIElement), and a redesigned **Mission Control Desktop Console (`http://127.0.0.1:28791`)** that stays strictly on localhost:
+**Gemini Local Master Hub (`v2.11.8`)** runs natively on **Windows, macOS, and Linux** and connects **Gemini** (plus any other cloud AI you use) to **53 local tools across 9 toggleable groups** over **Streamable HTTP MCP**, a built-in **OpenAPI 3.1 REST facade** (`/openapi.json`), or local **`--stdio`** — with free permanent HTTPS via **Tailscale Funnel**, **Cloudflare Tunnel**, or **`ngrok`**, a built-in **`ask-gemini-mcp`** reverse-delegation bridge (Windows UIA/MSAA + native macOS AXUIElement), and a redesigned **Mission Control Desktop Console (`http://127.0.0.1:28791`)** that stays strictly on localhost:
 
 - **Code Like a Local IDE — With an Automatic Safety Net**: Batch-read files, scan code outlines, search across your whole repo, and edit multiple files atomically; when post-edit checks fail, **`rollbackOnFail`** automatically restores everything, and every edit saves a **Checkpoint** you can roll back in one click.
 - **One Turn Instead of Ten — Faster & Cheaper**: Chain 1–15 local tool steps in a single remote round-trip via **`run_pipeline`** (zero `vm`/`eval`, recursion-guarded) and keep stateful **UTF-8 interactive terminals/REPLs** (`PowerShell`, `Bash`, `Python`, `Node`) alive across turns without native `node-pty` compilation or garbled CJK output.
@@ -75,7 +75,7 @@ Out of the box, Gemini Web and Desktop stay trapped in the cloud — they cannot
 
 | Platform / Directory | Status & Rating | Highlights |
 | :--- | :--- | :--- |
-| **[Official MCP Registry](https://github.com/modelcontextprotocol/registry)** | **Officially Listed (`active`)** | Verified namespace `io.github.441777523/gemini-local-master-hub` auto-synced via GitHub OIDC to **`v2.11.7`** |
+| **[Official MCP Registry](https://github.com/modelcontextprotocol/registry)** | **Officially Listed (`active`)** | Verified namespace `io.github.441777523/gemini-local-master-hub` auto-synced via GitHub OIDC to **`v2.11.8`** |
 | **[mcprush](https://mcprush.com/to/gemini-local-master-hub-mcp?ref=badge)** | **Security `A`** | Top security grade **`A`** (`high access, no sign-in`) despite full local system automation scope |
 | **[Glama](https://glama.ai/mcp/servers/441777523/gemini-local-master-hub)** | **Claimed · License `A` · TDQS `B` (`3.2/5.0`)** | Container-inspected listing: License **`A`**, Completeness **`4/5`**, Naming **`4/5`**, Quality **`B`**, Maintenance **`B`** |
 | **[OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/441777523/gemini-local-master-hub)** | **Live Automated Supply-Chain Audit (CodeQL + Dependabot)** | **`10/10`** across `Vulnerabilities`, `SAST`, `Security-Policy`, `Token-Permissions`, `Dependency-Update-Tool`, `Binary-Artifacts`, `Dangerous-Workflow`, and `License` |
@@ -100,7 +100,10 @@ One local hub simultaneously serves all your cloud AI products — each with its
 
 ---
 
-## What's New in `v2.11.7` (Latest · Full Notes: [CHANGELOG.md](./CHANGELOG.md))
+## What's New in `v2.11.8` (Latest · Full Notes: [CHANGELOG.md](./CHANGELOG.md))
+- **Windows Detached Self-Update (`EBUSY` Fix), macOS Native `Gemini.app` Send & Speed Overhaul & `newChat` Unblock (`114/114` Automated Tests)** — Fixes Windows global npm Admin Console self-update `EBUSY (-4082)` via a self-cleaning detached updater in `os.tmpdir()` (`hub/lib/self-update.mjs`) with exit code `43` daemon coordination, `EBUSY` retries, auto-relaunch, and live UI reconnection polling (Issue #17); upgrades macOS `Gemini.app` support (`ask-gemini-mcp` `v0.3.1`, Issue #13) with `com.google.GeminiMacOS`, lazy AX reads + compact composer-container scanning, 4-tier unlabelled Send button resolution (`AXIdentifier`/label → state diff → composer geometry → background `CGEventPostToPid` Return + post-send verification), and configurable `ASK_GEMINI_MACOS_AX_TIMEOUT_MS` / `ASK_GEMINI_MACOS_SEND_MODE`; merges PR #12 (Fixes #11: non-blocking `newChat: true` + `McpServer` remote timeout `instructions`), PR #15 (`@modelcontextprotocol/sdk@1.32.3`), and PR #14 (`Dockerfile` base digest).
+
+## What's New in `v2.11.7`
 - **Native macOS `AXUIElement` Support for `ask-gemini-mcp` (`v0.3.0`) & Full CodeQL/Scorecard Security Closure (`106/106` Automated Tests)** — Extracts the desktop control layer into `hub/lib/gemini-desktop-adapter.mjs` and adds native macOS `Gemini.app` support via `hub/gemini-macos-ax.js` (`osascript -l JavaScript` + `ApplicationServices` Accessibility API, zero Xcode CLT required, UTF-8 `stdin` prompt delivery, preserving all MCP tool schemas, task IDs & receipt protocols; Issue #8); fixes polynomial ReDoS in `BROWSER_CREDENTIAL_DIR_RE` and `sanitizeTaskId`, switches OAuth client-bucket hashing to cached `scryptSync`, and upgrades `hono` to `4.13.28` (`GHSA-fchq-xxfc-3c5m`, 0 vulnerabilities).
 
 ## What's New in `v2.11.6`

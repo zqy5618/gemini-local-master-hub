@@ -4,6 +4,23 @@ All notable changes to **Gemini Local Master Hub** are documented in this file.
 
 ---
 
+## [2.11.8] - 2026-12-24
+
+### Windows Detached Self-Update (`EBUSY` Fix), macOS Native `Gemini.app` Send & Speed Overhaul, `newChat` Unblock & MCP Timeout Instructions (`114/114` Tests)
+- **Windows Detached Global npm Self-Update (`hub/lib/self-update.mjs`, `hub/server.mjs`, `hub/run-all.mjs`, `hub/admin-console.mjs`, Issue #17)**:
+  - Fixed `npm error code EBUSY (-4082)` when clicking **「立即更新」** from the `:28791` Admin Console on Windows global npm installs: moved npm execution out of `node_modules/gemini-local-master-hub` into `os.tmpdir()` via a self-cleaning detached PowerShell updater script, wired dedicated exit code `SELF_UPDATE_EXIT_CODE = 43` so `server.mjs` and `run-all.mjs` release all directory/file locks cleanly before `npm install -g` (with EBUSY retry backoff), automatically relaunches the updated Hub with original daemon args, records `self-update.log` / `self-update-status.json`, and updates Admin Console UI to poll until the new version comes back online. Also moved non-Windows `npm-global` self-update `cwd` to `os.tmpdir()`.
+- **macOS Native `Gemini.app` Send Button Resolution & Accessibility Tree Speedup (`hub/gemini-macos-ax.js`, `hub/lib/gemini-desktop-adapter.mjs`, `hub/ask-gemini-mcp.mjs` `v0.3.1`, Issue #13)**:
+  - Added official native Bundle ID `com.google.GeminiMacOS` to `KNOWN_BUNDLE_IDS`.
+  - Replaced repeated full-window AX rescans (~11s each × 6 retries > 20s timeout) with lazy role-first attribute reading plus compact composer-container scoped scanning around the prompt box.
+  - Added 4-tier Send resolution for unlabelled native `AXButton` controls (`AXButton "button"`): (1) explicit label / `AXIdentifier`, (2) pre/post-fill composer button diff (newly appeared/enabled), (3) rightmost composer-zone geometry heuristic, and (4) background `CGEventPostToPid` Return key fallback (no window activation / no focus stealing) with post-send verification (`input_cleared` / `stop_appeared`) to prevent duplicate sends.
+  - Added configurable `ASK_GEMINI_MACOS_AX_TIMEOUT_MS` (default `25000ms` inspect / `45000ms` inject) and `ASK_GEMINI_MACOS_SEND_MODE` (`auto` / `ax_only` / `manual`), with structured button diagnostics on failure.
+- **Unblocked `newChat: true` & Remote MCP Timeout Instructions (`hub/lib/gemini-desktop-adapter.mjs`, `hub/server.mjs`, PR #12 / Fixes #11 by `@zqy5618`)**:
+  - Clicks **New chat** once before checking `state.generating` when `newChat: true` so an unrelated generating thread no longer blocks dispatching a fresh task; preserves busy-wait behavior when `newChat: false`.
+  - Added `McpServer` `instructions` guiding MCP clients to prefer dedicated Hub tools / `run_pipeline` over `run_shell` and keep `wait_task` `maxWaitSec` within `10–15s` under heavy CPU load to avoid remote MCP / Tailscale Funnel `DEADLINE_EXCEEDED` timeouts.
+- **Dependency & Container Updates (PR #14, PR #15)**: Updated `@modelcontextprotocol/sdk` to `1.32.3` and refreshed `Dockerfile` `node:22-alpine` base image digest; added 8 new regression tests (`tests/self-update.test.mjs`, `tests/ask-gemini-mcp.test.mjs`, `114/114` tests passing).
+
+---
+
 ## [2.11.7] - 2026-12-23
 
 ### Native macOS `AXUIElement` Support for `ask-gemini-mcp` (`v0.3.0`) & Full CodeQL/Scorecard Security Closure (`106/106` Tests)

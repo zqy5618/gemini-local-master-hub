@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ask-gemini-mcp.mjs (v0.3.0)
+ * ask-gemini-mcp.mjs (v0.3.1)
  * Lightweight MCP stdio server + CLI bridge allowing Antigravity (or any MCP client)
  * to offload heavy tasks to local Gemini Desktop (connected to gemini-local-master-hub)
  * using a pluggable platform desktop control layer (Windows UIA/MSAA for Gemini.exe,
@@ -569,7 +569,7 @@ async function handleAskGemini(args, rpcRequestId = null) {
         content: [
           {
             type: "text",
-            text: JSON.stringify({ ok: false, error: win.error || "Gemini.exe window not found", raw: win.raw || null }, null, 2)
+            text: JSON.stringify({ ok: false, error: win.error || `${desktopAdapter.appName || "Gemini"} window not found`, raw: win.raw || null }, null, 2)
           }
         ]
       };
@@ -581,7 +581,7 @@ async function handleAskGemini(args, rpcRequestId = null) {
           {
             type: "text",
             text: JSON.stringify(
-              { ok: false, error: "Gemini.exe is minimized; restore it (can stay in background behind other windows)" },
+              { ok: false, error: `${win.appName || desktopAdapter.appName || "Gemini"} is minimized; restore it (can stay in background behind other windows)` },
               null,
               2
             )
@@ -938,7 +938,7 @@ export async function handleRpc(msg) {
         result: {
           protocolVersion: params?.protocolVersion || "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "ask-gemini", version: "0.3.0" }
+          serverInfo: { name: "ask-gemini", version: "0.3.1" }
         }
       });
     }

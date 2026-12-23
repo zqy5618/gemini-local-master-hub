@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import {
   buildGeminiPrompt,
   createGeminiDesktopAdapter,
@@ -293,4 +294,182 @@ test("ask-gemini-mcp: Windows UIA adapter locates, inspects, and injects via cua
   assert.equal(inj.ok, true);
   assert.equal(cuaCalls.some((c) => c.tool === "set_value" && c.params.value === "hello win"), true);
   assert.equal(cuaCalls.some((c) => c.tool === "click" && c.params.element_token === "sdeadbeef:2"), true);
+});
+
+test("ask-gemini-mcp (PR #12): newChat:true clicks New chat immediately even when another thread is generating", async () => {
+  let stateCalls = 0;
+  let newChatClicks = 0;
+  const mockCua = {
+    callCuaTool: async (tool, params) => {
+      if (tool === "get_window_state") {
+        stateCalls++;
+        if (stateCalls === 1) {
+          // Initial thread is busy generating, but New chat button is available
+          return {
+            content: [{
+              text: 'snapshot_id=s11111111\n[1] Button "Stop"\n[2] Edit "Enter a prompt for Gemini"\n[3] Button "New chat"'
+            }]
+          };
+        }
+        return {
+          content: [{
+            text: 'snapshot_id=s22222222\n[2] Edit "Enter a prompt for Gemini"\n[3] Button "New chat"\n[4] Button "Send"'
+          }]
+        };
+      }
+      if (tool === "click" && params.element_token === "s11111111:3") {
+        newChatClicks++;
+      }
+      return { content: [{ text: "ok" }] };
+    },
+    closeCuaBridge: async () => {}
+  };
+
+  let sleepCalls = 0;
+  const winAdapter = createGeminiDesktopAdapter({
+    platform: "win32",
+    env: {},
+    cua: mockCua,
+    sleepFn: async (ms) => { if (ms >= 2000) sleepCalls++; }
+  });
+
+  const res = await winAdapter.injectPrompt({ pid: 100, window_id: 200 }, "fresh task", { newChat: true, maxWaitIdleSec: 10 });
+  assert.equal(res.ok, true);
+  assert.equal(newChatClicks, 1, "must click New chat exactly once without blocking on unrelated generating thread");
+  assert.equal(sleepCalls, 0, "must not hit 2000ms busy-wait loop when New chat switches to an idle thread");
+});
+
+test("ask-gemini-mcp (Issue #13): macOS adapter respects configurable AX timeout, sendMode & diagnostics", async () => {
+  const captured = [];
+  const mockExecFile = (exe, args, opts, cb) => ({
+    stdin: {
+      on: () => {},
+      end: (stdinData) => {
+        const action = args[3];
+        captured.push({ exe, args, timeout: opts.timeout, action, stdinData });
+        queueMicrotask(() => {
+          if (action === "inspect") {
+            cb(null, JSON.stringify({
+              ok: true, generating: false, awaitingApproval: false,
+              stopTok: null, editTok: "ax:5", sendTok: null, newChatTok: "ax:1", tree: '[5] AXTextArea "Ask Gemini"'
+            }), "");
+          } else if (action === "inject") {
+            cb(null, JSON.stringify({
+              ok: true, method: "ax_diff", verified: true, verifyReason: "input_cleared"
+            }), "");
+          }
+        });
+      }
+    }
+  });
+
+  const macAdapter = createGeminiDesktopAdapter({
+    platform: "darwin",
+    env: {
+      ASK_GEMINI_MACOS_APP: "Gemini",
+      ASK_GEMINI_MACOS_AX_TIMEOUT_MS: "60000",
+      ASK_GEMINI_MACOS_SEND_MODE: "ax_only"
+    },
+    execFileFn: mockExecFile,
+    sleepFn: async () => {}
+  });
+
+  const res = await macAdapter.injectPrompt({ pid: 42, window_id: 1 }, "run mac test", { newChat: false, maxWaitIdleSec: 10 });
+  assert.equal(res.ok, true);
+  assert.equal(res.method, "ax_diff");
+  assert.equal(res.verified, true);
+  const inspectCall = captured.find((c) => c.action === "inspect");
+  const injectCall = captured.find((c) => c.action === "inject");
+  assert.equal(inspectCall.timeout, 60000);
+  assert.equal(injectCall.timeout, 60000);
+  assert.equal(injectCall.args[5], "ax_only");
+
+  // Failure path should include diagnostics summary for debugging unlabelled controls
+  const failAdapter = createGeminiDesktopAdapter({
+    platform: "darwin",
+    env: {},
+    execFileFn: (_exe, args, opts, cb) => ({
+      stdin: {
+        on: () => {},
+        end: () => queueMicrotask(() => {
+          if (args[3] === "inspect") {
+            cb(null, JSON.stringify({ ok: true, generating: false, editTok: "ax:5", tree: "" }), "");
+          } else {
+            assert.equal(opts.timeout, 45000, "default macOS inject timeout should be 45000ms");
+            cb(null, JSON.stringify({
+              ok: false,
+              error: "Send button not found",
+              diagnostics: { scope: "ancestor_2", bundleId: "com.google.GeminiMacOS", buttons: [{ idx: 0, label: "button", enabled: true }] }
+            }), "");
+          }
+        })
+      }
+    }),
+    sleepFn: async () => {}
+  });
+
+  await assert.rejects(
+    () => failAdapter.injectPrompt({ pid: 42, window_id: 1 }, "hello", { newChat: false, maxWaitIdleSec: 10 }),
+    /Send button not found.*com\.google\.GeminiMacOS/
+  );
+});
+
+test("ask-gemini-mcp (Issue #13): gemini-macos-ax.js recognizes com.google.GeminiMacOS & resolves unlabelled Send buttons", () => {
+  const axSrc = fs.readFileSync(path.resolve(__dirname, "..", "hub", "gemini-macos-ax.js"), "utf8").replace(/^#!.*\r?\n/, "");
+  const sandbox = {
+    ObjC: { import: () => {}, unwrap: (x) => x },
+    $: {},
+    Application: () => ({ applicationProcesses: () => [] }),
+    delay: () => {}
+  };
+  vm.runInNewContext(axSrc, sandbox);
+
+  assert.equal(sandbox.KNOWN_BUNDLE_IDS.includes("com.google.GeminiMacOS"), true);
+
+  const editFrame = { x: 100, y: 600, w: 500, h: 60, cx: 350, cy: 630 };
+  const makeBtn = (idx, label, id, enabled, x, y, w = 32, h = 32) => ({
+    el: { id: `btn_${idx}` },
+    index: idx,
+    label,
+    identifier: id,
+    enabled,
+    frame: { x, y, w, h, cx: x + w / 2, cy: y + h / 2 },
+    meta: { role: "AXButton", label, identifier: id, enabled }
+  });
+
+  // 1. Explicit AXIdentifier match even when label is generic "button"
+  const byId = sandbox.resolveSendButton(
+    [],
+    [
+      makeBtn(0, "Attach", "attach_btn", true, 120, 620),
+      makeBtn(1, "button", "composer_send_button", true, 560, 620)
+    ],
+    editFrame,
+    false
+  );
+  assert.equal(byId?.method, "ax_label");
+  assert.equal(byId?.button?.index, 1);
+
+  // 2. State diff match: unlabelled AXButton "button" newly appears or transitions disabled -> enabled
+  const preButtons = [
+    makeBtn(0, "button", "", true, 120, 620),
+    makeBtn(1, "button", "", false, 560, 620)
+  ];
+  const postButtonsDiff = [
+    makeBtn(0, "button", "", true, 120, 620),
+    makeBtn(1, "button", "", true, 560, 620)
+  ];
+  const byDiff = sandbox.resolveSendButton(preButtons, postButtonsDiff, editFrame, false);
+  assert.equal(byDiff?.method, "ax_diff");
+  assert.equal(byDiff?.button?.index, 1);
+
+  // 3. Geometry fallback: static unlabelled buttons beside composer -> selects rightmost button in send zone
+  const staticButtons = [
+    makeBtn(0, "button", "", true, 120, 620), // left side (+)
+    makeBtn(1, "Voice", "", true, 510, 620),  // excluded non-send button
+    makeBtn(2, "button", "", true, 560, 620)  // rightmost unlabelled Send button
+  ];
+  const byGeom = sandbox.resolveSendButton(staticButtons, staticButtons, editFrame, true);
+  assert.equal(byGeom?.method, "ax_geometry");
+  assert.equal(byGeom?.button?.index, 2);
 });

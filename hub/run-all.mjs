@@ -76,6 +76,7 @@ const TUNNEL_CFG = path.join(DATA_DIR, "tunnel-config.yml");
 const URL_FILE = path.join(DATA_DIR, "current-public-url.txt");
 const LOCK_FILE = path.join(DATA_DIR, "hub-daemon.lock");
 const EADDRINUSE_EXIT_CODE = 42;
+const SELF_UPDATE_EXIT_CODE = 43;
 const BASE_RESTART_DELAY_MS = 5000;
 const MAX_RESTART_DELAY_MS = 60000;
 const STABLE_RESET_MS = 60000;
@@ -285,9 +286,12 @@ function scheduleTunnelRestart(reason) {
 function startMcpServer() {
   if (shuttingDown) return;
   console.log("[hub-daemon] Starting Local Master Hub MCP server...");
-  const childEnv = TUNNEL_MODE_FROM_CLI
-    ? { ...process.env, GEMINI_HUB_TUNNEL_MODE_OVERRIDE: TUNNEL_MODE }
-    : process.env;
+  const childEnv = {
+    ...process.env,
+    GEMINI_HUB_DAEMON_PID: String(process.pid),
+    GEMINI_HUB_DAEMON_ARGV: JSON.stringify(process.argv.slice(2)),
+    ...(TUNNEL_MODE_FROM_CLI ? { GEMINI_HUB_TUNNEL_MODE_OVERRIDE: TUNNEL_MODE } : {})
+  };
   const child = spawn(process.execPath, [path.join(ROOT, "server.mjs")], {
     cwd: ROOT,
     env: childEnv,
@@ -307,6 +311,11 @@ function startMcpServer() {
   });
   child.on("exit", (code, signal) => {
     if (mcpChild === child) mcpChild = null;
+    if (code === SELF_UPDATE_EXIT_CODE) {
+      console.log(`[hub-daemon] MCP server exited for detached self-update (exit code ${SELF_UPDATE_EXIT_CODE}). Exiting cleanly to release file locks.`);
+      shutdown("SELF_UPDATE", 0);
+      return;
+    }
     if (code === EADDRINUSE_EXIT_CODE) {
       console.error(`[hub-daemon] MCP port ${port} is already in use (exit code ${EADDRINUSE_EXIT_CODE}). Checking whether another healthy Hub owns the port...`);
       isHubAlreadyHealthy().then((healthy) => {

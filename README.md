@@ -61,7 +61,7 @@
 
 平时用网页版或桌面版 **Gemini**，它只能隔着屏幕给你贴代码、出主意——碰不到你硬盘里的项目、跑不了终端和脚本、看不到网页报错、点不了桌面软件，也没法指挥你电脑里装的其他 AI 工具。
 
-**Gemini Local Master Hub（v2.11.7）** 原生支持 **Windows / macOS / Linux**，装在自己电脑上就能把 **53 个本地工具（9 大功能组）** 安全接进 Gemini，同时提供免费永久公网直连、**双向协同（支持 Antigravity 反向派单给本地 Windows `Gemini.exe` / macOS `Gemini.app` 省额度）**和**全新桌面级 Mission Control 可视控制面板**：
+**Gemini Local Master Hub（v2.11.8）** 原生支持 **Windows / macOS / Linux**，装在自己电脑上就能把 **53 个本地工具（9 大功能组）** 安全接进 Gemini，同时提供免费永久公网直连、**双向协同（支持 Antigravity 反向派单给本地 Windows `Gemini.exe` / macOS `Gemini.app` 省额度）**和**全新桌面级 Mission Control 可视控制面板**：
 
 - **像本机编程助手一样写代码、改完不怕翻车**：批量读文件、查代码结构、搜全项目、一次改多个文件；改完自动跑检查，一旦报错**自动恢复原状**，还支持在控制台点一下按钮整批回滚。
 - **一句顶十句，省时间也省对话额度**：支持**多步连跑**（一次指令连做「搜文件 → 读代码 → 改代码 → 跑测试」），减少公网来回等待；自带**不会断线的中文交互终端**（PowerShell / Bash / Python / Node），变量和上下文跨轮保留，彻底告别中文乱码。
@@ -90,7 +90,7 @@
 
 | 权威平台 / 榜单 | 收录与评级状态 | 实测亮点 |
 | :--- | :--- | :--- |
-| **[Official MCP Registry](https://github.com/modelcontextprotocol/registry)** | **官方总注册表已认证（`active`）** | 官方命名空间 `io.github.441777523/gemini-local-master-hub` 已通过 GitHub OIDC 自动同步至 **`v2.11.7`**，供全球 MCP 客户端与目录索引 |
+| **[Official MCP Registry](https://github.com/modelcontextprotocol/registry)** | **官方总注册表已认证（`active`）** | 官方命名空间 `io.github.441777523/gemini-local-master-hub` 已通过 GitHub OIDC 自动同步至 **`v2.11.8`**，供全球 MCP 客户端与目录索引 |
 | **[mcprush](https://mcprush.com/to/gemini-local-master-hub-mcp?ref=badge)** | **Security `A`**（最高安全等级） | 本地高权限系统操控类 MCP 仍通过安全审计获评 **`A`**，且支持本地免登录直用（`high access, no sign-in`） |
 | **[Glama](https://glama.ai/mcp/servers/441777523/gemini-local-master-hub)** | **作者认证（Claimed）· License `A` · TDQS `B` (`3.2/5.0`)** | 容器自动探测已通过：开源合规 **`A`**、功能完备度 **`4/5`**、命名规范性 **`4/5`**、质量 **`B`**、维护 **`B`** |
 | **[OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/441777523/gemini-local-master-hub)** | **实时动态安全评分（已接入 CodeQL SAST & Dependabot）** | `Vulnerabilities`、`SAST`、`Security-Policy`、`Token-Permissions`、`Dependency-Update-Tool`、`Binary-Artifacts`、`Dangerous-Workflow`、`License` 均获 **`10/10`** |
@@ -135,11 +135,12 @@
 
 ---
 
-## 更新日志（已同步至 v2.11.7，完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
+## 更新日志（已同步至 v2.11.8，完整记录见 [CHANGELOG.md](./CHANGELOG.md)）
 
 | 版本 | 新增 / 修复核心项 | 解决什么痛点 & 有什么作用 |
 | :--- | :--- | :--- |
-| **v2.11.7**（最新） | **`ask-gemini-mcp` v0.3.0 原生支持 macOS `AXUIElement`（`Gemini.app`）+ 全量 CodeQL/Scorecard 安全清零（`106/106` 全绿）**：<br>1. **桌面控制层抽象与 macOS 原生适配（Issue #8）**：将 Windows UIA/MSAA 控制层抽离至 `hub/lib/gemini-desktop-adapter.mjs`，新增原生 macOS `AXUIElement` 适配器（`hub/gemini-macos-ax.js`，基于系统自带 `osascript -l JavaScript` + `ApplicationServices`，零 Xcode 依赖、`stdin` 传参、支持 `AXIsProcessTrusted` 权限提示与后台 `AXValue`/`AXPress` 派单），完整保留 MCP 工具接口、任务 ID 与回执协议；<br>2. **CodeQL & 依赖安全清零**：消除 `BROWSER_CREDENTIAL_DIR_RE` 与 `sanitizeTaskId` 多项式 ReDoS、OAuth `client_id` 改用缓存 `scryptSync`、升级 `hono@4.13.28` 修复 `GHSA-fchq-xxfc-3c5m`（`npm audit` 0 漏洞），补齐 5 组跨平台与 ReDoS 单测。 | 让 macOS 用户也能开箱使用 `ask-gemini-mcp` 反向派单给本地 `Gemini.app` 省额度，并实现 GitHub CodeQL/Scorecard 全量安全清零。 |
+| **v2.11.8**（最新） | **Windows 面板脱离式自更新（修 `EBUSY`）+ macOS 原生 `Gemini.app` 无标签发送按钮识别与局部扫描提速 + `newChat` 防阻塞与远端超时指引（`114/114` 全绿）**：<br>1. **修复 Windows 全局 npm 面板「立即更新」`EBUSY`（Issue #17）**：新增脱离式后台更新模块（`hub/lib/self-update.mjs`），点击更新后通过临时目录独立 PowerShell 脚本等服务以退出码 `43` 优雅释放全部文件锁，再执行带 `EBUSY` 重试的 `npm install -g` 并按原参数自动重启新版，面板实时轮询直至新版恢复上线；非 Windows 同步将 `cwd` 迁至 `os.tmpdir()`；<br>2. **优化 macOS 原生 `Gemini.app` 派单（Issue #13，`ask-gemini-mcp` v0.3.1）**：补齐官方 Bundle ID `com.google.GeminiMacOS`，遍历改用惰性属性读取 + 仅扫输入框父级局部容器（将发送重试从 60s+ 降至毫秒级），新增四级无标签发送按钮定位（标签/`AXIdentifier` → 填入前后状态差分 → 输入区右侧几何启发式 → 后台 `CGEventPostToPid` 回车兜底 + 发送后校验防重发），支持 `ASK_GEMINI_MACOS_AX_TIMEOUT_MS`（默认注入 45s）与 `ASK_GEMINI_MACOS_SEND_MODE`（`auto`/`ax_only`/`manual`）；<br>3. **`newChat` 防阻塞 + 远端 MCP 超时指引 + 依赖更新（PR #12/#14/#15，Fixes #11）**：`newChat: true` 优先点击「新对话」不被其他生成中线程卡死，`McpServer` 内置远端 `wait_task` 10–15s 防超时指引，升级 `@modelcontextprotocol/sdk@1.32.3` 与 Docker 基础镜像。 | 彻底解决 Windows 面板一键更新文件占用报错、macOS 原生 `Gemini.app` 填入不发送/超时，以及无关对话生成中阻塞新任务派发三大实战痛点。 |
+| **v2.11.7** | **`ask-gemini-mcp` v0.3.0 原生支持 macOS `AXUIElement`（`Gemini.app`）+ 全量 CodeQL/Scorecard 安全清零（`106/106` 全绿）**：<br>1. **桌面控制层抽象与 macOS 原生适配（Issue #8）**：将 Windows UIA/MSAA 控制层抽离至 `hub/lib/gemini-desktop-adapter.mjs`，新增原生 macOS `AXUIElement` 适配器（`hub/gemini-macos-ax.js`，基于系统自带 `osascript -l JavaScript` + `ApplicationServices`，零 Xcode 依赖、`stdin` 传参、支持 `AXIsProcessTrusted` 权限提示与后台 `AXValue`/`AXPress` 派单），完整保留 MCP 工具接口、任务 ID 与回执协议；<br>2. **CodeQL & 依赖安全清零**：消除 `BROWSER_CREDENTIAL_DIR_RE` 与 `sanitizeTaskId` 多项式 ReDoS、OAuth `client_id` 改用缓存 `scryptSync`、升级 `hono@4.13.28` 修复 `GHSA-fchq-xxfc-3c5m`（`npm audit` 0 漏洞），补齐 5 组跨平台与 ReDoS 单测。 | 让 macOS 用户也能开箱使用 `ask-gemini-mcp` 反向派单给本地 `Gemini.app` 省额度，并实现 GitHub CodeQL/Scorecard 全量安全清零。 |
 | **v2.11.6** | **Google OAuth 回调防拦截 + Windows 后台静默派单（可选 MSAA）+ 回执路径规范化（`101/101` 全绿）**：<br>1. **修复 Chrome 拦截 Google OAuth 授权回调（PR #9）**：仅对已通过校验的 `oauth-redirect.googleusercontent.com` 回调改用严格 CSP 隔离的同源 HTML 跳转（禁缓存/禁 Referer/附手动链接），其余回调保持 302，完整保留 PIN/CSRF/PKCE 校验；<br>2. **Windows 回执路径与授权等待优化（PR #10）**：`ask-gemini-mcp` 回执、报告、任务书和催促消息统一使用正斜杠 `/` 防止模型漏掉隐藏目录分隔符，检测到可用授权按钮时自动暂缓催促；<br>3. **可选 MSAA 后台派单（PR #10）**：默认沿用 `cua-driver`，新增 `ASK_GEMINI_USE_MSAA=1`（PowerShell 7 + MSAA，加固 64 位句柄与角色兼容）与后台快捷方式脚本，避免覆盖窗口下点击抢焦点。 | 彻底解决 Gemini 网页版提交 PIN 后被 Chrome `form-action` 拦截拿不到 Token 的问题，并消除 Windows 反向派单丢分隔符、误催促与抢焦点痛点。 |
 | **v2.11.5** | **权限中心档位切换一致性 + `createClientPath` Fail-Closed 校验 + `desktop_find_image` 跨平台守卫（`98/98` 全绿）**：<br>1. **权限档位全向切换闭环**：修复 `saveClientPermission` 在 `standard → power` 残留 `disableShell: true`、`power → standard` 未默认禁用 Shell 以及 `readonly → standard` 误清 `disableShell` 的逻辑缺口，同时保留同档位显式覆写；<br>2. **新建子客户端白名单防 Fail-Open**：`createClientPath` 与 `saveClientPermission` 校验对齐，拒绝纯空白/非字符串/非数组 `allowedRoots`，杜绝静默退回继承全局路径权限；<br>3. **跨平台纵深守卫**：为 `desktop_find_image` 补齐入口 `if (!IS_WIN)` 守卫，非 Windows 跳过截图与 PowerShell 直接返回友好提示，并新增端到端与单元回归测试。 | 消除多端权限中心档位升降级后 Shell 权限错位、新建子通道传入空白白名单意外放宽为全局权限，以及非 Windows 直接调用模板找图报错的问题。 |
 | **v2.11.4** | **Windows Node 22.24+/24.x 循环软链/Junction 崩溃防护（Ubuntu + Windows `96/96` 全绿）**：<br>在 `fs_manage(copy)` 及跨盘 `EXDEV` `fs.cpSync` 回退前主动检测指向自身或祖先目录的循环软链/Junction 并优雅报错，彻底阻断 Windows Node v22.24+/v24.x C++ `fs.cpSync` 进程级 `0xC0000409` 崩溃，同时保持同盘 `move`/`delete` 安全无死循环。 | 消除新版本 Node.js 在 Windows 下复制含循环 Junction 目录直接炸毁主进程的原生 DoS 崩溃风险。 |

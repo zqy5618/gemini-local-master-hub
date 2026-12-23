@@ -1696,7 +1696,45 @@ document.getElementById("updNowBtn").onclick = async () => {
   logBox.textContent = "正在执行更新，请稍候...";
   try {
     const res = await apiPost("/api/update/apply", {});
-    if (res.ok) {
+    if (res.ok && res.updatingAsync) {
+      const prevVersion = STATE?.version || UPDATE_INFO?.current || "";
+      logBox.textContent = (res.output || "正在后台脱离更新并自动重启...") + "\\n\\n等待服务自动重启恢复中，请勿关闭窗口...";
+      btn.textContent = "后台更新重启中...";
+      toast("已启动后台脱离更新，服务即将自动重启");
+      let sawDisconnect = false;
+      let attempts = 0;
+      const pollTimer = setInterval(async () => {
+        attempts++;
+        try {
+          const st = await apiGet("/api/state");
+          const upd = await apiGet("/api/update").catch(() => null);
+          const newVer = st?.version || "";
+          const lastRes = upd?.lastUpdateResult || null;
+          if ((newVer && prevVersion && newVer !== prevVersion) || (sawDisconnect && newVer) || (attempts >= 4 && lastRes && (lastRes.status === "completed" || lastRes.status === "failed"))) {
+            clearInterval(pollTimer);
+            if (lastRes && lastRes.status === "failed") {
+              logBox.textContent = "后台更新未能完成（请查看日志 " + (lastRes.logFile || "") + "）：\\n" + (lastRes.summary || lastRes.error || "");
+              btn.disabled = false;
+              btn.textContent = "重试更新";
+              toast("后台更新失败，请查看日志");
+            } else {
+              logBox.textContent = "更新并重启完成！当前运行版本: v" + (newVer || prevVersion) + (lastRes?.logFile ? "\\n日志: " + lastRes.logFile : "");
+              btn.textContent = "已完成";
+              toast("已自动更新至 v" + (newVer || prevVersion));
+              setTimeout(() => location.reload(), 1200);
+            }
+          }
+        } catch {
+          sawDisconnect = true;
+        }
+        if (attempts >= 45) {
+          clearInterval(pollTimer);
+          logBox.textContent += "\\n\\n等待重连超时：如果后台 npm 更新仍在进行，请稍后刷新页面或查看日志 " + (res.logFile || "");
+          btn.disabled = false;
+          btn.textContent = "刷新检查";
+        }
+      }, 2500);
+    } else if (res.ok) {
       logBox.textContent = (res.output || "更新完成") + (res.restartNeeded ? "\\n\\n更新成功，请重启本机服务生效。" : "");
       btn.textContent = "已完成";
       toast("更新成功");

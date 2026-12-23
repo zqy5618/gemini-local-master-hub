@@ -1,6 +1,6 @@
 {
   "name": "gemini-local-master-hub",
-  "version": "2.11.7",
+  "version": "2.11.8",
   "mcpName": "io.github.441777523/gemini-local-master-hub",
   "license": "AGPL-3.0-only",
   "type": "module",

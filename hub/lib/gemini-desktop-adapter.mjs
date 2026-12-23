@@ -222,16 +222,36 @@ export function createWindowsGeminiAdapter({
   };
 }
 
+export function parseMacOSAxTimeout(raw, fallbackMs) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return fallbackMs;
+  return Math.max(10_000, Math.min(120_000, Math.round(n)));
+}
+
+export function normalizeMacOSSendMode(raw) {
+  const mode = String(raw || "auto").trim().toLowerCase();
+  if (mode === "ax_only" || mode === "manual") return mode;
+  return "auto";
+}
+
 export function createMacOSGeminiAdapter({
   execFileFn = execFile,
   scriptPath = path.join(DEFAULT_HUB_DIR, "gemini-macos-ax.js"),
   appName = "Gemini",
+  axTimeoutMs = 25_000,
+  injectTimeoutMs = 45_000,
+  sendMode = "auto",
   sleepFn = defaultSleep,
   defaultWaitIdleSec = 180
 } = {}) {
-  const runAxAction = (action, stdinText = "", timeoutMs = 15000) =>
+  const safeAxTimeoutMs = parseMacOSAxTimeout(axTimeoutMs, 25_000);
+  const safeInjectTimeoutMs = parseMacOSAxTimeout(injectTimeoutMs, Math.max(45_000, safeAxTimeoutMs));
+  const safeSendMode = normalizeMacOSSendMode(sendMode);
+
+  const runAxAction = (action, stdinText = "", timeoutMs = safeAxTimeoutMs) =>
     new Promise((resolve, reject) => {
       const args = ["-l", "JavaScript", scriptPath, action, appName];
+      if (action === "inject") args.push(safeSendMode);
       const child = execFileFn(
         "/usr/bin/osascript",
         args,
@@ -331,11 +351,17 @@ export function createMacOSGeminiAdapter({
         throw new Error("Gemini.app prompt input box not found (keep Gemini window open and logged in)");
       }
 
-      const inj = await runAxAction("inject", promptText, 20000);
+      const inj = await runAxAction("inject", promptText, safeInjectTimeoutMs);
       if (!inj?.ok) {
-        throw new Error(inj?.error || "Failed to inject prompt into Gemini.app via AXUIElement");
+        const diag = inj?.diagnostics ? ` | diagnostics=${JSON.stringify(inj.diagnostics).slice(0, 500)}` : "";
+        throw new Error((inj?.error || "Failed to inject prompt into Gemini.app via AXUIElement") + diag);
       }
-      return { ok: true };
+      return {
+        ok: true,
+        ...(inj.method ? { method: inj.method } : {}),
+        ...(typeof inj.verified === "boolean" ? { verified: inj.verified } : {}),
+        ...(inj.manualConfirmRequired ? { manualConfirmRequired: true } : {})
+      };
     }
     throw new Error(`Gemini.app stayed busy generating for >${maxWaitIdleSec}s`);
   };
@@ -390,10 +416,18 @@ export function createGeminiDesktopAdapter({
     });
   }
   if (platform === "darwin") {
+    const customTimeout = env?.ASK_GEMINI_MACOS_AX_TIMEOUT_MS;
+    const axTimeoutMs = parseMacOSAxTimeout(customTimeout, 25_000);
+    const injectTimeoutMs = customTimeout
+      ? parseMacOSAxTimeout(customTimeout, 45_000)
+      : 45_000;
     return createMacOSGeminiAdapter({
       execFileFn,
       scriptPath: path.join(scriptDir, "gemini-macos-ax.js"),
       appName: String(env?.ASK_GEMINI_MACOS_APP || "Gemini").trim() || "Gemini",
+      axTimeoutMs,
+      injectTimeoutMs,
+      sendMode: normalizeMacOSSendMode(env?.ASK_GEMINI_MACOS_SEND_MODE),
       sleepFn,
       defaultWaitIdleSec
     });

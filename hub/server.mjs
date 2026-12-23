@@ -80,6 +80,13 @@ import {
   applyCorsHeaders,
   buildOpenApiSpec
 } from "./lib/openapi-bridge.mjs";
+import {
+  SELF_UPDATE_EXIT_CODE,
+  launchWindowsDetachedNpmUpdate,
+  readDaemonPidFromLock,
+  parseDaemonArgv,
+  readLastSelfUpdateStatus
+} from "./lib/self-update.mjs";
 
 const IS_WIN = process.platform === "win32";
 const oauthClientIdHashCache = new Map();
@@ -96,7 +103,7 @@ function deriveOAuthClientBucketId(clientId) {
   return digest;
 }
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
-let HUB_VERSION = "2.11.7";
+let HUB_VERSION = "2.11.8";
 try {
   const pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8").replace(/^\uFEFF/, ""));
   if (pkgJson?.version) HUB_VERSION = String(pkgJson.version);
@@ -736,7 +743,8 @@ function getUpdateStatus() {
     skippedVersion: config.skippedUpdateVersion || null,
     snoozedUntil: updateSnoozedUntilMs > Date.now() ? new Date(updateSnoozedUntilMs).toISOString() : null,
     shouldPrompt: shouldPromptUpdate(),
-    disableUpdateCheck: Boolean(config.disableUpdateCheck)
+    disableUpdateCheck: Boolean(config.disableUpdateCheck),
+    lastUpdateResult: readLastSelfUpdateStatus(DATA_DIR)
   };
 }
 
@@ -782,6 +790,8 @@ function simulateUpdateForTest(ver, notes) {
   return st;
 }
 
+let selfUpdateInProgress = false;
+
 async function performSelfUpdate() {
   const st = getUpdateStatus();
   if (st.simulated) {
@@ -797,6 +807,16 @@ async function performSelfUpdate() {
     };
   }
   const installType = detectInstallType();
+  if (selfUpdateInProgress) {
+    return {
+      ok: false,
+      method: installType,
+      error: "已有更新任务正在进行中，请稍候。",
+      releaseUrl: st.releaseUrl
+    };
+  }
+  selfUpdateInProgress = true;
+  let keepBusyFlag = false;
   try {
     if (installType === "git") {
       const gitRoot = resolveGitRepoRoot() || ROOT_DIR;
@@ -829,12 +849,29 @@ async function performSelfUpdate() {
       };
     }
     if (installType === "npm-global") {
-      const npmCmd = IS_WIN ? "npm.cmd" : "npm";
-      const resolvedNpm = resolveWindowsSpawn(npmCmd, ["install", "-g", "gemini-local-master-hub@latest", "--registry=https://registry.npmjs.org"]);
-      const npmEnv = resolvedNpm.extraEnv ? { ...process.env, ...resolvedNpm.extraEnv } : process.env;
-      const out = await execFileAsync(resolvedNpm.exe, resolvedNpm.args, {
-        cwd: ROOT_DIR,
-        env: npmEnv,
+      if (IS_WIN) {
+        const envDaemonPid = Number(process.env.GEMINI_HUB_DAEMON_PID || 0);
+        const daemonPid = (Number.isInteger(envDaemonPid) && envDaemonPid > 0 && envDaemonPid !== process.pid)
+          ? envDaemonPid
+          : readDaemonPidFromLock(path.join(DATA_DIR, "hub-daemon.lock"), process.pid);
+        const daemonArgv = parseDaemonArgv(process.env.GEMINI_HUB_DAEMON_ARGV);
+        const launched = launchWindowsDetachedNpmUpdate({
+          rootDir: ROOT_DIR,
+          dataDir: DATA_DIR,
+          serverPid: process.pid,
+          daemonPid,
+          daemonArgv,
+          releaseUrl: st.releaseUrl
+        });
+        keepBusyFlag = true;
+        // Let the HTTP response flush cleanly to the Admin Console before releasing all file locks.
+        const exitDelay = setTimeout(() => gracefulShutdown(SELF_UPDATE_EXIT_CODE), 400);
+        if (typeof exitDelay.unref === "function") exitDelay.unref();
+        return launched;
+      }
+      const out = await execFileAsync("npm", ["install", "-g", "gemini-local-master-hub@latest", "--registry=https://registry.npmjs.org"], {
+        cwd: os.tmpdir(),
+        env: process.env,
         timeout: 120000
       });
       return {
@@ -859,6 +896,8 @@ async function performSelfUpdate() {
       error: err?.stderr || err?.message || String(err),
       releaseUrl: st.releaseUrl
     };
+  } finally {
+    if (!keepBusyFlag) selfUpdateInProgress = false;
   }
 }
 
@@ -5582,28 +5621,30 @@ if (IS_STDIO_MODE) {
 }
 
 let shuttingDown = false;
-for (const sig of ["SIGINT", "SIGTERM"]) {
-  process.on(sig, () => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    try { adminConsoleHandle?.close(); } catch {}
-    try { httpServer?.close(); } catch {}
-    for (const [taskId, child] of taskProcesses.entries()) {
-      try { killProcessTreeBestEffort(child?.pid, child); } catch {}
-      taskProcesses.delete(taskId);
-    }
-    const cleanup = Promise.allSettled([
-      Promise.resolve().then(() => mcpHub.closeAll()),
-      Promise.resolve().then(() => terminalSessions.closeAll()),
-      Promise.resolve().then(() => closeWin32DesktopWorker()),
-      Promise.resolve().then(() => closeCuaBridge()),
-      Promise.resolve().then(() => closeDevtoolsBridge())
-    ]);
-    const timer = setTimeout(() => process.exit(0), 2000);
-    if (typeof timer.unref === "function") timer.unref();
-    cleanup.finally(() => {
-      clearTimeout(timer);
-      process.exit(0);
-    });
+function gracefulShutdown(exitCode = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try { adminConsoleHandle?.close(); } catch {}
+  try { httpServer?.close(); } catch {}
+  for (const [taskId, child] of taskProcesses.entries()) {
+    try { killProcessTreeBestEffort(child?.pid, child); } catch {}
+    taskProcesses.delete(taskId);
+  }
+  const cleanup = Promise.allSettled([
+    Promise.resolve().then(() => mcpHub.closeAll()),
+    Promise.resolve().then(() => terminalSessions.closeAll()),
+    Promise.resolve().then(() => closeWin32DesktopWorker()),
+    Promise.resolve().then(() => closeCuaBridge()),
+    Promise.resolve().then(() => closeDevtoolsBridge())
+  ]);
+  const timer = setTimeout(() => process.exit(exitCode), 2000);
+  if (typeof timer.unref === "function") timer.unref();
+  cleanup.finally(() => {
+    clearTimeout(timer);
+    process.exit(exitCode);
   });
+}
+
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => gracefulShutdown(0));
 }

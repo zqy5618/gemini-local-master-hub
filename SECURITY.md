@@ -7,7 +7,7 @@ Security fixes are released on the latest `2.x` minor version:
 | Version | Supported |
 | :--- | :--- |
 | `2.11.x` (latest) | :white_check_mark: |
-| `< 2.11.7` | :x: Please upgrade to the latest release |
+| `< 2.11.8` | :x: Please upgrade to the latest release |
 
 ## Built-In Security Boundaries
 
