@@ -138,22 +138,25 @@ export function createWindowsGeminiAdapter({
     { newChat = false, maxWaitIdleSec = defaultWaitIdleSec, isCancelled = () => false } = {}
   ) => {
     const waitLoops = Math.max(1, Math.ceil(maxWaitIdleSec / 2));
+    let clickedNewChat = false;
     for (let i = 0; i < waitLoops; i++) {
       if (isCancelled()) throw new Error("Request cancelled while waiting for Gemini.exe idle");
       let state = await inspectState(win);
-      if (state.generating) {
-        await sleepFn(2000);
-        continue;
-      }
 
-      if (useMsaa && newChat && !state.newChatTok) throw new Error("Gemini New chat control unavailable");
-      if (newChat && state.newChatTok) {
+      if (useMsaa && newChat && !clickedNewChat && !state.newChatTok) throw new Error("Gemini New chat control unavailable");
+      if (newChat && !clickedNewChat && state.newChatTok) {
+        clickedNewChat = true;
         await invokeGeminiAction(win, "new", state.newChatTok);
         for (let retry = 0; retry < 5; retry++) {
           await sleepFn(500);
           state = await inspectState(win);
           if (state.editTok && !state.generating) break;
         }
+      }
+
+      if (state.generating) {
+        await sleepFn(2000);
+        continue;
       }
 
       if (!state.editTok) {
@@ -301,15 +304,13 @@ export function createMacOSGeminiAdapter({
     { newChat = false, maxWaitIdleSec = defaultWaitIdleSec, isCancelled = () => false } = {}
   ) => {
     const waitLoops = Math.max(1, Math.ceil(maxWaitIdleSec / 2));
+    let clickedNewChat = false;
     for (let i = 0; i < waitLoops; i++) {
       if (isCancelled()) throw new Error("Request cancelled while waiting for Gemini.app idle");
       let state = await inspectState(win);
-      if (state.generating) {
-        await sleepFn(2000);
-        continue;
-      }
 
-      if (newChat && state.newChatTok) {
+      if (newChat && !clickedNewChat && state.newChatTok) {
+        clickedNewChat = true;
         const nc = await runAxAction("new_chat");
         if (!nc?.ok) {
           throw new Error(nc?.error || "Gemini.app New chat control unavailable");
@@ -319,6 +320,11 @@ export function createMacOSGeminiAdapter({
           state = await inspectState(win);
           if (state.editTok && !state.generating) break;
         }
+      }
+
+      if (state.generating) {
+        await sleepFn(2000);
+        continue;
       }
 
       if (!state.editTok) {

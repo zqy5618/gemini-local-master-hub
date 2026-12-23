@@ -3209,10 +3209,16 @@ function createMcpServer(requestContext = {}) {
     if (explicitEnabledToolsSet && !explicitEnabledToolsSet.has(name)) return false;
     return true;
   };
-  const server = new McpServer({
-    name: "gemini-local-master-hub",
-    version: HUB_VERSION
-  });
+  const server = new McpServer(
+    {
+      name: "gemini-local-master-hub",
+      version: HUB_VERSION
+    },
+    {
+      instructions:
+        "Tool routing policy: Prefer dedicated local tools (system_inspect, find_files, grep_search, batch_search, read_file, batch_read, code_outline, write_file, edit_file, batch_edit, fs_manage, run_script, run_checks, git_inspect, git_action, mcp_hub, etc.) and single-call multi-step run_pipeline over run_shell. Remote MCP timeout guard: When waiting on long-running or CPU-heavy background tasks (e.g. local transcription/OCR/transcoding), keep wait_task maxWaitSec within 10-15s (avoid >=45s blocking calls that risk DEADLINE_EXCEEDED over remote MCP/Tailscale Funnel), or poll with get_task_status / directory checks."
+    }
+  );
   const _origRegisterTool = server.tool.bind(server);
   const registeredToolNames = [];
   server.tool = (name, ...rest) => {
