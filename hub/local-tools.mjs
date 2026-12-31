@@ -441,7 +441,7 @@ function globToRegex(pattern) {
 }
 
 // 2. Pure Node recursive find_files
-export function findFilesSafe({ rootDir, pattern = "*", maxResults = 100, excludeDirs = [], maxDirsScanned = 15000, maxScanMs = 15000, isSensitivePath = null }) {
+export function findFilesSafe({ rootDir, pattern = "*", maxResults = 100, excludeDirs = [], maxDirsScanned = 15000, maxScanMs = 5000, isSensitivePath = null }) {
   if (!fs.existsSync(rootDir)) {
     throw new Error(`Directory not found: ${rootDir}`);
   }
@@ -464,7 +464,7 @@ export function findFilesSafe({ rootDir, pattern = "*", maxResults = 100, exclud
       limitReason = limitReason || "maxDirsScanned";
       return;
     }
-    if (scannedDirs > 0 && scannedDirs % 200 === 0 && Date.now() > deadline) {
+    if (scannedDirs > 0 && scannedDirs % 50 === 0 && Date.now() > deadline) {
       truncated = true;
       limitReason = limitReason || "maxScanMs";
       return;
