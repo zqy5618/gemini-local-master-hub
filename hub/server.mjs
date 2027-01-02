@@ -39,6 +39,7 @@ import {
   resolveRipgrepPath,
   grepSearchRipgrep,
   grepSearchSmart,
+  grepSearchSmartAsync,
   createSharedMemorySync,
   systemInspectSafe,
   formatBytesHuman,
@@ -1808,23 +1809,88 @@ function readFreshConfigSafe() {
   return config;
 }
 
-let FRESH_PATH_CACHE = { at: 0, dirs: [] };
+let FRESH_PATH_CACHE = { lastSuccessAt: 0, lastAttemptAt: 0, dirs: [], refreshing: false, pendingPromise: null };
+const FRESH_PATH_TTL_MS = 30 * 60 * 1000;
+const FRESH_PATH_FAIL_RETRY_MS = 30 * 1000;
+const FRESH_PATH_MISS_REFRESH_MS = 15 * 1000;
+
+function clearExecutableNegativeCache() {
+  if (typeof EXEC_RESOLVE_CACHE === "undefined") return;
+  for (const [k, v] of EXEC_RESOLVE_CACHE.entries()) {
+    if (v && v.value === null) EXEC_RESOLVE_CACHE.delete(k);
+  }
+}
+
+function refreshFreshPathDirsAsync({ force = false } = {}) {
+  if (process.platform !== "win32") return Promise.resolve([]);
+  if (FRESH_PATH_CACHE.pendingPromise) return FRESH_PATH_CACHE.pendingPromise;
+  const now = Date.now();
+  if (!force) {
+    if (FRESH_PATH_CACHE.lastSuccessAt > 0 && (now - FRESH_PATH_CACHE.lastSuccessAt) < FRESH_PATH_TTL_MS) {
+      return Promise.resolve(FRESH_PATH_CACHE.dirs);
+    }
+    if (FRESH_PATH_CACHE.lastAttemptAt > 0 && (now - FRESH_PATH_CACHE.lastAttemptAt) < FRESH_PATH_FAIL_RETRY_MS) {
+      return Promise.resolve(FRESH_PATH_CACHE.dirs);
+    }
+  }
+  FRESH_PATH_CACHE.refreshing = true;
+  FRESH_PATH_CACHE.lastAttemptAt = now;
+  const ps = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; [Environment]::GetEnvironmentVariable('Path','User'); [Environment]::GetEnvironmentVariable('Path','Machine')";
+  const p = new Promise((resolve) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { encoding: "utf8", windowsHide: true, timeout: 6000 }, (err, stdout) => {
+      FRESH_PATH_CACHE.refreshing = false;
+      FRESH_PATH_CACHE.pendingPromise = null;
+      if (err) {
+        // Keep last valid dirs and do NOT update lastSuccessAt so short retry backoff applies
+        return resolve(FRESH_PATH_CACHE.dirs);
+      }
+      const dirs = [];
+      for (const line of String(stdout || "").split(/\r?\n/)) {
+        for (const raw of line.split(";")) {
+          const expanded = raw.trim().replace(/%([^%]+)%/g, (_, v) => process.env[v] ?? `%${v}%`);
+          if (expanded && !expanded.includes("%")) dirs.push(expanded);
+        }
+      }
+      const unique = [...new Set(dirs)];
+      if (unique.length > 0) {
+        FRESH_PATH_CACHE.dirs = unique;
+        FRESH_PATH_CACHE.lastSuccessAt = Date.now();
+        clearExecutableNegativeCache();
+      }
+      resolve(FRESH_PATH_CACHE.dirs);
+    });
+  });
+  FRESH_PATH_CACHE.pendingPromise = p;
+  return p;
+}
+
+if (process.platform === "win32") {
+  setTimeout(() => {
+    if (!FRESH_PATH_CACHE.lastSuccessAt && !FRESH_PATH_CACHE.pendingPromise) {
+      refreshFreshPathDirsAsync();
+    }
+  }, 500).unref?.();
+}
+
 function getFreshPathDirs() {
   if (process.platform !== "win32") return [];
-  if (Date.now() - FRESH_PATH_CACHE.at < 60000) return FRESH_PATH_CACHE.dirs;
-  const dirs = [];
-  try {
-    // Use PowerShell with UTF-8 output so non-ASCII (e.g. Chinese) PATH entries survive; reg.exe prints in the OEM codepage
-    const ps = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; [Environment]::GetEnvironmentVariable('Path','User'); [Environment]::GetEnvironmentVariable('Path','Machine')";
-    const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { encoding: "utf8", windowsHide: true, timeout: 6000 });
-    for (const line of (r.stdout || "").split(/\r?\n/)) {
-      for (const raw of line.split(";")) {
-        const expanded = raw.trim().replace(/%([^%]+)%/g, (_, v) => process.env[v] ?? `%${v}%`);
-        if (expanded && !expanded.includes("%")) dirs.push(expanded);
-      }
-    }
-  } catch {}
-  FRESH_PATH_CACHE = { at: Date.now(), dirs: [...new Set(dirs)] };
+  const now = Date.now();
+  const stale = FRESH_PATH_CACHE.lastSuccessAt === 0 || (now - FRESH_PATH_CACHE.lastSuccessAt) >= FRESH_PATH_TTL_MS;
+  const retryDue = (now - FRESH_PATH_CACHE.lastAttemptAt) >= FRESH_PATH_FAIL_RETRY_MS;
+  if (stale && retryDue) {
+    refreshFreshPathDirsAsync();
+  }
+  return FRESH_PATH_CACHE.dirs;
+}
+
+async function waitFreshPathReady(maxWaitMs = 1500) {
+  if (process.platform !== "win32") return [];
+  if (FRESH_PATH_CACHE.lastSuccessAt > 0) return FRESH_PATH_CACHE.dirs;
+  const p = FRESH_PATH_CACHE.pendingPromise || refreshFreshPathDirsAsync();
+  await Promise.race([
+    p,
+    new Promise((r) => { const t = setTimeout(r, Math.max(50, maxWaitMs)); t.unref?.(); })
+  ]);
   return FRESH_PATH_CACHE.dirs;
 }
 
@@ -1865,6 +1931,11 @@ function resolveExecutablePath(cmdOrPath) {
   const hit = EXEC_RESOLVE_CACHE.get(key);
   if (hit && Date.now() - hit.at < 60000 && (hit.value === null || fs.existsSync(hit.value))) return hit.value;
   const value = resolveExecutablePathUncached(cmdOrPath);
+  if (value === null && process.platform === "win32") {
+    if (Date.now() - FRESH_PATH_CACHE.lastAttemptAt >= FRESH_PATH_MISS_REFRESH_MS) {
+      refreshFreshPathDirsAsync({ force: true });
+    }
+  }
   EXEC_RESOLVE_CACHE.set(key, { at: Date.now(), value });
   return value;
 }
@@ -3806,7 +3877,7 @@ function createMcpServer(requestContext = {}) {
       audit("grep_search", { resolved, query, isRegex: isRegex ?? "auto", fileGlob, maxResults, contextLines, filesOnly });
       try {
         const rgPath = (!contextLines || contextLines === 0) ? resolveRipgrepPath(config.rgPath || "") : null;
-        const res = grepSearchSmart({ rgPath, rootDir: resolved, query, isRegex, caseSensitive, fileGlob, maxResults, excludeDirs, contextLines, filesOnly, isSensitivePath: isSensitivePathSafe });
+        const res = await grepSearchSmartAsync({ rgPath, rootDir: resolved, query, isRegex, caseSensitive, fileGlob, maxResults, excludeDirs, contextLines, filesOnly, isSensitivePath: isSensitivePathSafe });
         return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
       } catch (err) {
         return { content: [{ type: "text", text: `[grep_search error] ${err?.message || err}` }], isError: true };

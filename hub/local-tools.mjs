@@ -464,7 +464,7 @@ export function findFilesSafe({ rootDir, pattern = "*", maxResults = 100, exclud
       limitReason = limitReason || "maxDirsScanned";
       return;
     }
-    if (scannedDirs > 0 && scannedDirs % 50 === 0 && Date.now() > deadline) {
+    if (scannedDirs > 0 && scannedDirs % 10 === 0 && Date.now() > deadline) {
       truncated = true;
       limitReason = limitReason || "maxScanMs";
       return;
@@ -476,8 +476,14 @@ export function findFilesSafe({ rootDir, pattern = "*", maxResults = 100, exclud
     } catch {
       return;
     }
+    let entryIdx = 0;
     for (const e of entries) {
       if (truncated) return;
+      if ((++entryIdx & 127) === 0 && Date.now() > deadline) {
+        truncated = true;
+        limitReason = limitReason || "maxScanMs";
+        return;
+      }
       const full = path.join(dir, e.name);
       if (sensitiveCheck(full)) continue;
       if (e.isDirectory()) {
@@ -514,10 +520,13 @@ export function grepSearchSafe({
   excludeDirs = [],
   contextLines = 0,
   filesOnly = false,
-  maxFilesScanned = 8000,
-  maxScanMs = 15000,
+    maxFilesScanned = 4000,
+  maxScanMs = 5000,
   isSensitivePath = null
 }) {
+  if (maxScanMs <= 0) {
+    return { rootDir, query, matchCount: 0, filesSearched: 0, truncated: true, limitReason: "maxScanMs", engine: "node", matches: [] };
+  }
   if (!fs.existsSync(rootDir)) {
     throw new Error(`Directory not found: ${rootDir}`);
   }
@@ -568,6 +577,11 @@ export function grepSearchSafe({
       if (filesSearched >= maxFilesScanned) {
         truncated = true;
         limitReason = limitReason || "maxFilesScanned";
+        return;
+      }
+      if (filesSearched > 0 && filesSearched % 10 === 0 && Date.now() > deadline) {
+        truncated = true;
+        limitReason = limitReason || "maxScanMs";
         return;
       }
       const full = path.join(dir, e.name);
@@ -1660,12 +1674,20 @@ function trimStructuredSearchResult(kind, data, quota) {
   return { item: outItem, size: JSON.stringify(outItem).length };
 }
 
-export async function batchSearchSafe(queries, resolvePathSafe, { maxTotalChars = 16000, rgPath = null, isSensitivePath = null } = {}) {
+export async function batchSearchSafe(queries, resolvePathSafe, { maxTotalChars = 16000, batchMaxMs = 15000, rgPath = null, isSensitivePath = null } = {}) {
   const prepared = [];
+  const batchDeadline = Date.now() + Math.max(100, Number(batchMaxMs) || 15000);
 
   for (const q of queries) {
+    const batchRem = batchDeadline - Date.now();
+    if (batchRem <= 0) {
+      const timeoutObj = { kind: q.kind, ok: false, truncated: true, limitReason: "batchMaxMs", error: "batch_search time budget exceeded" };
+      prepared.push({ ok: false, kind: q.kind, errObj: timeoutObj, rawSize: JSON.stringify(timeoutObj).length });
+      continue;
+    }
     try {
       const rootDir = resolvePathSafe(q.rootDir);
+      const itemBudget = Math.max(1, Math.min(Number(q.maxScanMs) || 5000, batchRem));
       let data;
       if (q.kind === "grep") {
         if (!q.query) throw new Error("query is required for kind='grep'");
@@ -1679,14 +1701,16 @@ export async function batchSearchSafe(queries, resolvePathSafe, { maxTotalChars 
           maxResults: q.maxResults || 40,
           contextLines: q.contextLines || 0,
           filesOnly: Boolean(q.filesOnly),
+          maxScanMs: itemBudget,
           isSensitivePath
         };
-        data = grepSearchSmart(grepArgs);
+        data = await grepSearchSmartAsync(grepArgs);
       } else if (q.kind === "find") {
         data = findFilesSafe({
           rootDir,
           pattern: q.pattern || "*",
           maxResults: q.maxResults || 60,
+          maxScanMs: itemBudget,
           isSensitivePath
         });
       } else if (q.kind === "git") {
@@ -1993,12 +2017,9 @@ export function resolveRipgrepPath(configured = "") {
   return RG_PATH_CACHE;
 }
 
-export function grepSearchRipgrep({ rgPath, rootDir, query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], filesOnly = false, maxScanMs = 15000, isSensitivePath = null }) {
-  if (!rgPath || !fs.existsSync(rootDir)) return null;
-  const compiledSens = typeof isSensitivePath === "function" ? null : compileSensitivePathMatcher();
-  const sensitiveCheck = typeof isSensitivePath === "function"
-    ? isSensitivePath
-    : (p) => compiledSens(p).blocked;
+const RG_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+
+function buildRipgrepArgs({ query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], filesOnly = false }) {
   const args = ["--no-heading", "--color", "never", "--hidden", "--no-ignore", "--null", "--encoding", "auto", "--max-filesize", "2M", "--max-columns", "400", "--max-columns-preview"];
   if (!caseSensitive) args.push("-i");
   if (!isRegex) args.push("-F");
@@ -2013,13 +2034,15 @@ export function grepSearchRipgrep({ rgPath, rootDir, query, isRegex = false, cas
     args.push("-g", "!audit.log", "-g", "!audit.jsonl");
   }
   args.push("-e", query, "--", ".");
-  const r = spawnSync(rgPath, args, { cwd: rootDir, encoding: "utf8", windowsHide: true, timeout: maxScanMs, maxBuffer: 16 * 1024 * 1024 });
-  if (r.error || (r.status !== 0 && r.status !== 1)) return null;
+  return args;
+}
+
+function parseRipgrepOutput({ stdout, rootDir, query, maxResults, filesOnly, sensitiveCheck, timedOut = false, bufferOverflow = false }) {
   const normRel = (p) => p.replace(/^\.[\\/]/, "").replace(/\\/g, "/");
   const matches = [];
   let hitMax = false;
   if (filesOnly) {
-    const rawPaths = (r.stdout || "").split("\0").filter(Boolean);
+    const rawPaths = String(stdout || "").split("\0").filter(Boolean);
     for (const rawPath of rawPaths) {
       const rel = normRel(rawPath);
       if (sensitiveCheck(path.resolve(rootDir, rel))) continue;
@@ -2027,7 +2050,7 @@ export function grepSearchRipgrep({ rgPath, rootDir, query, isRegex = false, cas
       matches.push(rel);
     }
   } else {
-    const lines = (r.stdout || "").split(/\r?\n/).filter(Boolean);
+    const lines = String(stdout || "").split(/\r?\n/).filter(Boolean);
     for (const line of lines) {
       const nulIdx = line.indexOf("\0");
       if (nulIdx <= 0) continue;
@@ -2042,8 +2065,116 @@ export function grepSearchRipgrep({ rgPath, rootDir, query, isRegex = false, cas
       matches.push(`${rel}:${lineNo}: ${text.trim().slice(0, 220)}`);
     }
   }
-  const truncated = hitMax;
-  return { rootDir, query, matchCount: matches.length, engine: "ripgrep", truncated, ...(truncated ? { limitReason: "maxResults" } : {}), matches };
+  const truncated = Boolean(hitMax || timedOut || bufferOverflow);
+  const limitReason = timedOut ? "maxScanMs" : (bufferOverflow ? "maxBuffer" : (hitMax ? "maxResults" : undefined));
+  return {
+    rootDir,
+    query,
+    matchCount: matches.length,
+    engine: "ripgrep",
+    truncated,
+    ...(limitReason ? { limitReason } : {}),
+    ...(timedOut ? { timedOut: true } : {}),
+    ...(bufferOverflow ? { bufferOverflow: true } : {}),
+    matches
+  };
+}
+
+export function grepSearchRipgrep({ rgPath, rootDir, query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], filesOnly = false, maxScanMs = 5000, isSensitivePath = null }) {
+  if (!rgPath || !fs.existsSync(rootDir)) return null;
+  if (maxScanMs <= 0) {
+    return { rootDir, query, matchCount: 0, engine: "ripgrep", truncated: true, limitReason: "maxScanMs", timedOut: true, matches: [] };
+  }
+  const compiledSens = typeof isSensitivePath === "function" ? null : compileSensitivePathMatcher();
+  const sensitiveCheck = typeof isSensitivePath === "function"
+    ? isSensitivePath
+    : (p) => compiledSens(p).blocked;
+  const args = buildRipgrepArgs({ query, isRegex, caseSensitive, fileGlob, maxResults, excludeDirs, filesOnly });
+  const r = spawnSync(rgPath, args, { cwd: rootDir, encoding: "utf8", windowsHide: true, timeout: maxScanMs, maxBuffer: RG_MAX_BUFFER_BYTES });
+  const errCode = r.error?.code || "";
+  if (errCode === "ETIMEDOUT") {
+    return parseRipgrepOutput({ stdout: r.stdout, rootDir, query, maxResults, filesOnly, sensitiveCheck, timedOut: true });
+  }
+  if (errCode === "ENOBUFS" || errCode === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+    return parseRipgrepOutput({ stdout: r.stdout, rootDir, query, maxResults, filesOnly, sensitiveCheck, bufferOverflow: true });
+  }
+  if (r.error || (r.status !== 0 && r.status !== 1)) return null;
+  return parseRipgrepOutput({ stdout: r.stdout, rootDir, query, maxResults, filesOnly, sensitiveCheck });
+}
+
+export function grepSearchRipgrepAsync({ rgPath, rootDir, query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], filesOnly = false, maxScanMs = 5000, isSensitivePath = null }) {
+  return new Promise((resolve) => {
+    if (!rgPath || !fs.existsSync(rootDir)) return resolve(null);
+    if (maxScanMs <= 0) {
+      return resolve({ rootDir, query, matchCount: 0, engine: "ripgrep", truncated: true, limitReason: "maxScanMs", timedOut: true, matches: [] });
+    }
+    const compiledSens = typeof isSensitivePath === "function" ? null : compileSensitivePathMatcher();
+    const sensitiveCheck = typeof isSensitivePath === "function"
+      ? isSensitivePath
+      : (p) => compiledSens(p).blocked;
+    const args = buildRipgrepArgs({ query, isRegex, caseSensitive, fileGlob, maxResults, excludeDirs, filesOnly });
+
+    let child;
+    try {
+      child = spawn(rgPath, args, { cwd: rootDir, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    } catch {
+      return resolve(null);
+    }
+
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+    let timedOut = false;
+    let bufferOverflow = false;
+
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+
+    const killChild = () => {
+      try { child.kill("SIGKILL"); } catch { try { child.kill(); } catch {} }
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killChild();
+      const stdout = Buffer.concat(chunks).toString("utf8");
+      finish(parseRipgrepOutput({ stdout, rootDir, query, maxResults, filesOnly, sensitiveCheck, timedOut: true }));
+    }, Math.max(1, maxScanMs));
+    timer.unref?.();
+
+    child.stdout.on("data", (buf) => {
+      if (settled) return;
+      if (totalBytes + buf.length > RG_MAX_BUFFER_BYTES) {
+        const keep = Math.max(0, RG_MAX_BUFFER_BYTES - totalBytes);
+        if (keep > 0) chunks.push(buf.subarray(0, keep));
+        bufferOverflow = true;
+        killChild();
+        const stdout = Buffer.concat(chunks).toString("utf8");
+        finish(parseRipgrepOutput({ stdout, rootDir, query, maxResults, filesOnly, sensitiveCheck, bufferOverflow: true }));
+        return;
+      }
+      chunks.push(buf);
+      totalBytes += buf.length;
+    });
+
+    child.stderr.on("data", () => { /* drain stderr to prevent pipe backpressure */ });
+
+    child.on("error", () => finish(null));
+
+    child.on("close", (code) => {
+      if (settled) return;
+      const stdout = Buffer.concat(chunks).toString("utf8");
+      if (timedOut || bufferOverflow) {
+        return finish(parseRipgrepOutput({ stdout, rootDir, query, maxResults, filesOnly, sensitiveCheck, timedOut, bufferOverflow }));
+      }
+      if (code !== 0 && code !== 1) return finish(null);
+      finish(parseRipgrepOutput({ stdout, rootDir, query, maxResults, filesOnly, sensitiveCheck }));
+    });
+  });
 }
 
 export function looksLikeRegexPattern(query) {
@@ -2083,6 +2214,10 @@ export function looksLikeRegexPattern(query) {
   }
 }
 
+function makeBudgetExhaustedResult(rootDir, query, engine = "budget") {
+  return { rootDir, query, matchCount: 0, engine, truncated: true, limitReason: "maxScanMs", matches: [] };
+}
+
 export function grepSearchSmart({
   rgPath = null,
   rootDir,
@@ -2094,10 +2229,16 @@ export function grepSearchSmart({
   excludeDirs = [],
   contextLines = 0,
   filesOnly = false,
-  maxScanMs = 15000,
+  maxScanMs = 5000,
   isSensitivePath = null
 }) {
+  const budgetMs = Math.max(1, Number(maxScanMs) || 5000);
+  const deadline = Date.now() + budgetMs;
+  const remainingMs = () => Math.max(0, deadline - Date.now());
+
   const runOnce = (regexFlag) => {
+    let rem = remainingMs();
+    if (rem <= 0) return makeBudgetExhaustedResult(rootDir, query);
     let res = null;
     if (rgPath && (!contextLines || contextLines === 0)) {
       res = grepSearchRipgrep({
@@ -2110,11 +2251,13 @@ export function grepSearchSmart({
         maxResults,
         excludeDirs,
         filesOnly,
-        maxScanMs,
+        maxScanMs: rem,
         isSensitivePath
       });
     }
     if (!res) {
+      rem = remainingMs();
+      if (rem <= 0) return makeBudgetExhaustedResult(rootDir, query);
       res = grepSearchSafe({
         rootDir,
         query,
@@ -2125,7 +2268,7 @@ export function grepSearchSmart({
         excludeDirs,
         contextLines,
         filesOnly,
-        maxScanMs,
+        maxScanMs: rem,
         isSensitivePath
       });
     }
@@ -2137,10 +2280,89 @@ export function grepSearchSmart({
   }
 
   const literalRes = runOnce(false);
-  if (literalRes && literalRes.matchCount === 0 && looksLikeRegexPattern(query)) {
+  if (literalRes && literalRes.matchCount === 0 && !literalRes.truncated && looksLikeRegexPattern(query)) {
+    if (remainingMs() <= 0) {
+      return { ...literalRes, truncated: true, limitReason: literalRes.limitReason || "maxScanMs" };
+    }
     try {
       const regexRes = runOnce(true);
-      if (regexRes && regexRes.matchCount > 0) {
+      if (regexRes && (regexRes.matchCount > 0 || regexRes.truncated)) {
+        return { ...regexRes, isRegex: true, autoRegexFallback: true };
+      }
+    } catch {}
+  }
+  return literalRes;
+}
+
+export async function grepSearchSmartAsync({
+  rgPath = null,
+  rootDir,
+  query,
+  isRegex,
+  caseSensitive = false,
+  fileGlob = "*",
+  maxResults = 80,
+  excludeDirs = [],
+  contextLines = 0,
+  filesOnly = false,
+  maxScanMs = 5000,
+  isSensitivePath = null
+}) {
+  const budgetMs = Math.max(1, Number(maxScanMs) || 5000);
+  const deadline = Date.now() + budgetMs;
+  const remainingMs = () => Math.max(0, deadline - Date.now());
+
+  const runOnce = async (regexFlag) => {
+    let rem = remainingMs();
+    if (rem <= 0) return makeBudgetExhaustedResult(rootDir, query);
+    let res = null;
+    if (rgPath && (!contextLines || contextLines === 0)) {
+      res = await grepSearchRipgrepAsync({
+        rgPath,
+        rootDir,
+        query,
+        isRegex: regexFlag,
+        caseSensitive,
+        fileGlob,
+        maxResults,
+        excludeDirs,
+        filesOnly,
+        maxScanMs: rem,
+        isSensitivePath
+      });
+    }
+    if (!res) {
+      rem = remainingMs();
+      if (rem <= 0) return makeBudgetExhaustedResult(rootDir, query);
+      res = grepSearchSafe({
+        rootDir,
+        query,
+        isRegex: regexFlag,
+        caseSensitive,
+        fileGlob,
+        maxResults,
+        excludeDirs,
+        contextLines,
+        filesOnly,
+        maxScanMs: rem,
+        isSensitivePath
+      });
+    }
+    return res;
+  };
+
+  if (typeof isRegex === "boolean") {
+    return await runOnce(isRegex);
+  }
+
+  const literalRes = await runOnce(false);
+  if (literalRes && literalRes.matchCount === 0 && !literalRes.truncated && looksLikeRegexPattern(query)) {
+    if (remainingMs() <= 0) {
+      return { ...literalRes, truncated: true, limitReason: literalRes.limitReason || "maxScanMs" };
+    }
+    try {
+      const regexRes = await runOnce(true);
+      if (regexRes && (regexRes.matchCount > 0 || regexRes.truncated)) {
         return { ...regexRes, isRegex: true, autoRegexFallback: true };
       }
     } catch {}
